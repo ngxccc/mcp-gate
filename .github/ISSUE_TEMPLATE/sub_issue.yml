@@ -1,0 +1,28 @@
+name: "Sub-Issue / Child Task"
+description: "Child vertical slice ticket linked to a parent Epic or Feature"
+title: "task(<scope>): <summary>"
+labels: ["needs-triage"]
+body:
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      value: |
+        - Parent: #<parent_issue_number>
+        - Blocked by: None
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance
+      value: |
+        - [ ] 
+    validations:
+      required: true

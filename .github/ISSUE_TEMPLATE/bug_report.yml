@@ -1,0 +1,49 @@
+name: "Bug Report"
+description: "Report a reproducible bug, crash, or unexpected behavior"
+title: "fix(<scope>): <summary>"
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **SECURITY WARNING: NEVER paste tokens, OAuth secrets, tunnel credentials, or unredacted private paths.**
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected Outcome
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Reproduction & Environment
+      value: |
+        ### Observed Behavior
+
+        ### Steps to Reproduce
+        1. 
+        2. 
+
+        ### Environment
+        - Surface: HTTP/SSE (Gemini Web) / stdio (`agy` / `omp`) / `mcp-gate cli`
+        - OS & Go version:
+        - Commit / binary version:
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance Criteria
+      value: |
+        - Root cause resolved.
+        - Regression test added.
+        - `make fmt-check`, `make lint`, and `make test` pass.
+    validations:
+      required: true
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: Secret Redaction Check
+      options:
+        - label: "I confirm no tokens, credentials, or private secrets are included."
+          required: true

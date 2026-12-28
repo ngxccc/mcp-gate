@@ -1,0 +1,47 @@
+name: "Task / Chore / Maintenance"
+description: "Work item for chore, refactor, task, docs, or tooling updates"
+title: "chore(<scope>): <summary>"
+labels: ["needs-triage"]
+body:
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome
+      description: "One-sentence observable behavior or state when complete."
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: "Background, current limitation, or rationale."
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance Criteria
+      value: |
+        - 
+        - 
+    validations:
+      required: true
+  - type: textarea
+    id: non-goals
+    attributes:
+      label: Non-goals
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - "area:tools (MCP tool handlers, edit engine, search, outline)"
+        - "area:server (HTTP/SSE/stdio transport, OAuth, dashboard)"
+        - "area:security (path jail, allowlist shell, SSRF, tokens)"
+        - "area:adapters (agy/omp templates, snapshot, CLI)"
+        - "area:ci (GitHub Actions, lint, benchmarks)"
+        - "area:docs (standards, glossary, ADRs)"
+    validations:
+      required: true

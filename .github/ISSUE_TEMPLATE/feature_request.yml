@@ -1,0 +1,34 @@
+name: "Feature Request"
+description: "Propose a new tool, transport capability, or adapter improvement"
+title: "feat(<scope>): <summary>"
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome
+      description: "One-sentence observable behavior when complete."
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context & Schema Budget Impact
+      description: "Motivation and whether this affects full (12 KB) or fast (6 KB) wire schema budgets."
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance Criteria
+      value: |
+        - 
+        - 
+    validations:
+      required: true
+  - type: textarea
+    id: non-goals
+    attributes:
+      label: Non-goals
+    validations:
+      required: false

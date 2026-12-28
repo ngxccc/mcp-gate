@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-and-build:
+    name: Lint, Test & Build Binaries
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: true
+
+      - name: Install golangci-lint v2
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: latest
+          skip-cache: false
+          args: --version
+
+      - name: Format Check
+        run: make fmt-check
+
+      - name: Lint
+        run: make lint
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test (race)
+        run: go test -race -count=1 ./...
+
+      - name: Build release binaries
+        run: |
+          make build-linux-amd64
+          make build-windows-amd64
+          ls -lh dist/
+
+      - name: Upload binary artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mcp-gate-binaries
+          path: |
+            dist/mcp-gate-linux-amd64
+            dist/mcp-gate-windows-amd64.exe
+          retention-days: 14
+          if-no-files-found: error
