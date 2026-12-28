@@ -1,0 +1,11 @@
+{
+  "name": "mcp-gate",
+  "version": "{{VERSION}}",
+  "description": "Fast Go MCP & direct CLI toolkit for batched search, symbol outlines, multi-file edits, and parallel checks.",
+  "author": {
+    "name": "ngxccc"
+  },
+  "mcpServers": "./mcp_config.json",
+  "hooks": "./hooks.json",
+  "rules": "./rules"
+}

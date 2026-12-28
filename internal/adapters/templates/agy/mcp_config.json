@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "mcp-gate": {
+      "command": "{{BINARY_JSON}}",
+      "args": ["stdio", "--profile", "{{PROFILE}}", "--shell"],
+      "tools": {
+        "batch_search": { "eager": true },
+        "read_slices": { "eager": true },
+        "quick_outline": { "eager": true },
+        "apply_edits": { "eager": true },
+        "run_checks": { "eager": true }
+      }
+    }
+  }
+}

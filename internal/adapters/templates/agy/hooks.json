@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{BINARY_JSON}} snapshot --format agy-hook --max-bytes 1800"
+          }
+        ]
+      }
+    ]
+  }
+}
