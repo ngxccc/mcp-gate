@@ -102,6 +102,7 @@ func (r *Registry) buildCommand(ctx context.Context, command string) (*exec.Cmd,
 			cmd = exec.CommandContext(ctx, "/bin/sh", "-c", command)
 		}
 		cmd.Dir = ws.Path
+		cmd.Env = scrubbedEnv(os.Environ())
 		setProcessGroup(cmd)
 		return cmd, "raw-shell", nil
 	}
@@ -120,10 +121,75 @@ func (r *Registry) buildCommand(ctx context.Context, command string) (*exec.Cmd,
 	cmd := exec.CommandContext(ctx, resolved, args...)
 	cmd.Dir = ws.Path
 	if prog == "git" && !snap.SkipJail {
-		cmd.Env = append(os.Environ(), "GIT_CEILING_DIRECTORIES="+parentDir(ws.Path))
+		cmd.Env = scrubbedEnv(os.Environ(), "GIT_CEILING_DIRECTORIES="+parentDir(ws.Path))
+	} else {
+		cmd.Env = scrubbedEnv(os.Environ())
 	}
 	setProcessGroup(cmd)
 	return cmd, "allowlist:" + prog, nil
+}
+
+// scrubbedEnv strips common secret/credential and agent-socket environment
+// variables so allowed subprocesses cannot accidentally inherit daemon tokens
+// or cloud API keys.
+func scrubbedEnv(base []string, extra ...string) []string {
+	exact := map[string]bool{
+		"SSH_AUTH_SOCK":         true,
+		"SSH_AGENT_PID":         true,
+		"AWS_ACCESS_KEY_ID":     true,
+		"AWS_SECRET_ACCESS_KEY": true,
+		"AWS_SESSION_TOKEN":     true,
+		"OPENAI_API_KEY":        true,
+		"ANTHROPIC_API_KEY":     true,
+		"GEMINI_API_KEY":        true,
+		"GOOGLE_API_KEY":        true,
+		"CLOUDFLARE_API_TOKEN":  true,
+		"CF_API_TOKEN":          true,
+		"GH_TOKEN":              true,
+		"GITHUB_TOKEN":          true,
+		"NPM_TOKEN":             true,
+		"PYPI_TOKEN":            true,
+		"DOCKER_AUTH_CONFIG":    true,
+		"MCP_GATE_TOKEN":        true,
+	}
+	suffixes := []string{
+		"_SECRET",
+		"_API_KEY",
+		"_ACCESS_KEY",
+		"_PRIVATE_KEY",
+		"_PASSWORD",
+		"_AUTH_TOKEN",
+		"_CREDENTIAL",
+		"_CREDENTIALS",
+	}
+	overrideKeys := make(map[string]bool, len(extra))
+	for _, kv := range extra {
+		if k, _, ok := strings.Cut(kv, "="); ok {
+			overrideKeys[k] = true
+		}
+	}
+	out := make([]string, 0, len(base)+len(extra))
+	for _, kv := range base {
+		k, _, ok := strings.Cut(kv, "=")
+		if !ok || overrideKeys[k] {
+			continue
+		}
+		upper := strings.ToUpper(k)
+		if exact[upper] {
+			continue
+		}
+		drop := false
+		for _, sfx := range suffixes {
+			if strings.HasSuffix(upper, sfx) {
+				drop = true
+				break
+			}
+		}
+		if !drop {
+			out = append(out, kv)
+		}
+	}
+	return append(out, extra...)
 }
 
 func (r *Registry) execSingleCommand(ctx context.Context, command string, timeoutMS int) (CmdResult, error) {

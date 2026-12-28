@@ -29,6 +29,7 @@ type budgetOpts struct {
 	spill        bool
 	spillTag     string
 	recoveryHint string
+	hintFn       func(kept string) string
 }
 
 // cutUTF8LineBoundary truncates s to at most maxBytes on a valid UTF-8 rune
@@ -158,7 +159,20 @@ func applyInlineBudget(ctx context.Context, r *Registry, s string, opts budgetOp
 	if opts.headTail {
 		return foldHeadTail(s, innerBudget, opts.headRatio) + footer
 	}
-	return cutUTF8LineBoundary(s, innerBudget) + footer
+	kept := cutUTF8LineBoundary(s, innerBudget)
+	if !opts.spill && opts.hintFn != nil {
+		if dynamicHint := opts.hintFn(kept); dynamicHint != "" {
+			footer = fmt.Sprintf("\n... [truncated; %s]", dynamicHint)
+			if len(kept)+len(footer) > maxBytes {
+				reBudget := maxBytes - len(footer)
+				if reBudget < 64 {
+					return cutUTF8LineBoundary(s, maxBytes)
+				}
+				kept = cutUTF8LineBoundary(s, reBudget)
+			}
+		}
+	}
+	return kept + footer
 }
 
 func spillOutput(ctx context.Context, r *Registry, content, tag string) (string, int, error) {

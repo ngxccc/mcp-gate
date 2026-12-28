@@ -372,3 +372,40 @@ func TestNoisyFailure(t *testing.T) {
 		t.Fatalf("run_checks head-tail fold dropped tail failure sentinel:\n%s", out)
 	}
 }
+
+func TestReadSlicesNextRangeHint(t *testing.T) {
+	kept := "### internal/app.go:1-120 (of 300)\n   1 | package app\n   2 | \n  45 | func foo() {}"
+	got := readSlicesNextRangeHint(kept)
+	want := "next: internal/app.go:46-120 or pass spill:true"
+	if got != want {
+		t.Fatalf("readSlicesNextRangeHint = %q, want %q", got, want)
+	}
+	if empty := readSlicesNextRangeHint("### internal/app.go:1-45 (of 45)\n  45 | end"); empty != "" {
+		t.Fatalf("expected empty hint at end of range, got %q", empty)
+	}
+}
+
+func TestScrubbedEnvStripsSecrets(t *testing.T) {
+	base := []string{
+		"PATH=/usr/bin",
+		"HOME=/home/dev",
+		"SSH_AUTH_SOCK=/tmp/agent.sock",
+		"AWS_SECRET_ACCESS_KEY=supersecret",
+		"OPENAI_API_KEY=sk-test",
+		"CUSTOM_PASSWORD=pw",
+		"MY_APP_API_KEY=abc",
+		"GIT_CEILING_DIRECTORIES=/old",
+	}
+	got := scrubbedEnv(base, "GIT_CEILING_DIRECTORIES=/ws")
+	joined := strings.Join(got, "\n")
+	for _, keep := range []string{"PATH=/usr/bin", "HOME=/home/dev", "GIT_CEILING_DIRECTORIES=/ws"} {
+		if !strings.Contains(joined, keep) {
+			t.Fatalf("expected %q to remain in env:\n%s", keep, joined)
+		}
+	}
+	for _, drop := range []string{"SSH_AUTH_SOCK", "AWS_SECRET_ACCESS_KEY", "OPENAI_API_KEY", "CUSTOM_PASSWORD", "MY_APP_API_KEY", "/old"} {
+		if strings.Contains(joined, drop) {
+			t.Fatalf("expected %q to be stripped from env:\n%s", drop, joined)
+		}
+	}
+}

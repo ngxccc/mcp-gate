@@ -302,6 +302,7 @@ func (r *Registry) fileTools() []ToolDef {
 					spill:        a.Spill,
 					spillTag:     "read_slices",
 					recoveryHint: "narrow ranges or pass spill:true",
+					hintFn:       readSlicesNextRangeHint,
 				}), nil
 			},
 		},
@@ -721,4 +722,45 @@ func ensureParentDir(abs string) error {
 
 func buildCompactDiff(rel, before, after string, existed bool, ctxLines int) string {
 	return buildMultiHunkDiff(rel, before, after, existed, ctxLines)
+}
+
+// readSlicesNextRangeHint inspects the kept prefix of a truncated read_slices
+// response and returns an exact continuation range (e.g. "next: a.go:121-400")
+// when cut inside a numbered line-range section.
+func readSlicesNextRangeHint(kept string) string {
+	lines := strings.Split(strings.TrimRight(kept, "\n"), "\n")
+	lastLineNum := 0
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := lines[i]
+		if strings.HasPrefix(line, "### ") {
+			spec := strings.TrimPrefix(line, "### ")
+			// Expect: "<path>:<start>-<end> (of <total>)"
+			if idx := strings.Index(spec, " (of "); idx > 0 {
+				spec = spec[:idx]
+			}
+			colon := strings.LastIndexByte(spec, ':')
+			if colon <= 0 {
+				return ""
+			}
+			path := spec[:colon]
+			rangePart := spec[colon+1:]
+			_, endStr, ok := strings.Cut(rangePart, "-")
+			if !ok {
+				return ""
+			}
+			endNum, err := strconv.Atoi(strings.TrimSpace(endStr))
+			if err != nil || lastLineNum <= 0 || lastLineNum >= endNum {
+				return ""
+			}
+			return fmt.Sprintf("next: %s:%d-%d or pass spill:true", path, lastLineNum+1, endNum)
+		}
+		if lastLineNum == 0 {
+			if bar := strings.Index(line, " | "); bar > 0 {
+				if n, err := strconv.Atoi(strings.TrimSpace(line[:bar])); err == nil && n > 0 {
+					lastLineNum = n
+				}
+			}
+		}
+	}
+	return ""
 }
