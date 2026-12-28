@@ -364,6 +364,17 @@
 
       $('togRO').checked = d.readOnly;
       $('togShell').checked = d.shellEnabled;
+      if ($('togLSP')) $('togLSP').checked = !!d.lspEnabled;
+      if ($('lspDesc')) {
+        const avail = Object.values(d.lspAvailable || {});
+        const active = (d.lspActive || []).map((x) => x.language + ':' + x.binary);
+        const parts = [];
+        if (avail.length) parts.push('Detected: ' + avail.join(', '));
+        if (active.length) parts.push('Active: ' + active.join(', '));
+        $('lspDesc').textContent = parts.length
+          ? parts.join(' · ') + ' (idle auto-stop 5m).'
+          : 'No language servers detected on PATH (gopls, vtsls, rust-analyzer, pyright, clangd).';
+      }
       $('togRaw').checked = d.allowRawShell;
       $('togJail').checked = d.skipJail;
 
@@ -483,6 +494,7 @@
   });
   $('togRO').addEventListener('change', (e) => saveSetting('readOnly', e.target.checked));
   $('togShell').addEventListener('change', (e) => saveSetting('shellEnabled', e.target.checked));
+  if ($('togLSP')) $('togLSP').addEventListener('change', (e) => saveSetting('lspEnabled', e.target.checked));
   $('togRaw').addEventListener('change', (e) =>
     confirmToggle(
       e.target,

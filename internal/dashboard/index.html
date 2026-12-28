@@ -106,6 +106,13 @@
       </div>
       <div class="toggle-row">
         <div>
+          <div class="t-title">Enable LSP Diagnostics</div>
+          <div class="t-desc" id="lspDesc">Runs installed language servers (gopls, vtsls, rust-analyzer, pyright, clangd) after edits; idle auto-stops after 5m.</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="togLSP"><span class="slider"></span></label>
+      </div>
+      <div class="toggle-row">
+        <div>
           <div class="t-title">Allow Raw Shell (/bin/sh -c) <span class="muted">(session only)</span></div>
           <div class="t-desc">Bypasses allowlist &amp; enables pipelines/redirection. Not persisted across restarts.</div>
         </div>

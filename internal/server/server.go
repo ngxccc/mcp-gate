@@ -192,6 +192,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"readOnly":        snap.ReadOnly,
 			"shellEnabled":    snap.ShellEnabled,
+			"lspEnabled":      snap.LSPEnabled,
 			"allowRawShell":   snap.AllowRawShell,
 			"skipJail":        snap.SkipJail,
 			"allowedCommands": snap.AllowedCommands,
@@ -360,6 +361,9 @@ func (s *Server) dashboardData() map[string]any {
 		"recentProjects":    snap.RecentProjects,
 		"readOnly":        snap.ReadOnly,
 		"shellEnabled":    snap.ShellEnabled,
+		"lspEnabled":      snap.LSPEnabled,
+		"lspActive":       s.tools.LSPActiveStatus(),
+		"lspAvailable":    s.tools.LSPAvailableServers(),
 		"allowRawShell":   snap.AllowRawShell,
 		"skipJail":        snap.SkipJail,
 		"allowedCommands": snap.AllowedCommands,
@@ -782,6 +786,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		ReadOnly        *bool    `json:"readOnly"`
 		ShellEnabled    *bool    `json:"shellEnabled"`
+		LSPEnabled      *bool    `json:"lspEnabled"`
 		AllowRawShell   *bool    `json:"allowRawShell"`
 		SkipJail        *bool    `json:"skipJail"`
 		AllowedCommands []string `json:"allowedCommands"`
@@ -792,11 +797,18 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.cfg.UpdateSettings(body.ReadOnly, body.ShellEnabled, body.AllowRawShell, body.SkipJail, body.AllowedCommands)
+	if body.LSPEnabled != nil {
+		s.cfg.SetLSPEnabled(*body.LSPEnabled)
+		if !*body.LSPEnabled {
+			s.tools.StopAllLSP()
+		}
+	}
 	snap := s.cfg.Snapshot()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":         true,
 		"readOnly":        snap.ReadOnly,
 		"shellEnabled":    snap.ShellEnabled,
+		"lspEnabled":      snap.LSPEnabled,
 		"allowRawShell":   snap.AllowRawShell,
 		"skipJail":        snap.SkipJail,
 		"allowedCommands": snap.AllowedCommands,

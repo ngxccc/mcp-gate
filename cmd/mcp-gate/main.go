@@ -258,6 +258,7 @@ func main() {
 	fmt.Println("\nShutting down...")
 	tun.Stop()
 	reg.StopAllJobs()
+	reg.StopAllLSP()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(ctx)
