@@ -216,3 +216,42 @@ func TestBuildMultiHunkDiffSeparatesDistantChanges(t *testing.T) {
 		t.Fatalf("diff should not include distant unchanged middle lines:\n%s", diff)
 	}
 }
+
+func TestApplyHunksTier4TrimmedLineFallback(t *testing.T) {
+	// Case A: JSX block where LLM omitted leading indent on line 0 only.
+	jsx := "export function Tab() {\n  return (\n    <div>\n            <div className=\"grid grid-cols-3 gap-3\">\n              <div className=\"space-y-1\">\n                <Label htmlFor=\"quote-hours\" className=\"text-xs\">\n                  Hours\n                </Label>\n              </div>\n            </div>\n    </div>\n  )\n}\n"
+	out, err := applyHunks(jsx, []editHunk{{
+		Target:      "<div className=\"grid grid-cols-3 gap-3\">\n              <div className=\"space-y-1\">\n                <Label htmlFor=\"quote-hours\" className=\"text-xs\">\n                  Hours\n                </Label>\n              </div>\n            </div>",
+		Replacement: "<div className=\"grid grid-cols-3 gap-3\">\n              <Field label=\"Hours\" htmlFor=\"quote-hours\" />\n            </div>",
+	}})
+	if err != nil {
+		t.Fatalf("tier 4 line-0 missing indent failed: %v", err)
+	}
+	wantA := "            <div className=\"grid grid-cols-3 gap-3\">\n              <Field label=\"Hours\" htmlFor=\"quote-hours\" />\n            </div>"
+	if !strings.Contains(out, wantA) {
+		t.Fatalf("expected line-0 indent restored without double-indenting lines 1..N, got:\n%s", out)
+	}
+
+	// Case B: Nested line indentation drifted by 2 spaces inside target block.
+	outB, err := applyHunks(jsx, []editHunk{{
+		Target:      "  <div className=\"grid grid-cols-3 gap-3\">\n      <div className=\"space-y-1\">\n        <Label htmlFor=\"quote-hours\" className=\"text-xs\">\n          Hours\n        </Label>\n      </div>\n  </div>",
+		Replacement: "  <div className=\"grid grid-cols-3 gap-3\">\n    <Field label=\"Hours\" />\n  </div>",
+	}})
+	if err != nil {
+		t.Fatalf("tier 4 drifted nested indent failed: %v", err)
+	}
+	wantB := "            <div className=\"grid grid-cols-3 gap-3\">\n              <Field label=\"Hours\" />\n            </div>"
+	if !strings.Contains(outB, wantB) {
+		t.Fatalf("expected drifted nested block re-indented to file base indent, got:\n%s", outB)
+	}
+
+	// Case C: Ambiguous trimmed match must still fail rather than guess.
+	dup := "func f() {\n    foo()\n      bar()\n}\nfunc g() {\n  foo()\n  bar()\n}\n"
+	_, err = applyHunks(dup, []editHunk{{
+		Target:      "foo()\n    bar()",
+		Replacement: "baz()",
+	}})
+	if err == nil || !strings.Contains(err.Error(), "trimmed target matched 2 times") {
+		t.Fatalf("expected ambiguity error for duplicate trimmed match, got: %v", err)
+	}
+}

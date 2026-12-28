@@ -267,6 +267,23 @@ func resolveHunkSpans(content string, lines []string, offsets []int, h editHunk,
 			return nil, fmt.Errorf("hunk %d: normalized target matched %d times at lines %s (narrow startLine/endLine)",
 				hunkNum, len(normHits), formatHitLines(offsets, hitPos))
 		}
+
+		// Tier 4: Per-line trimmed-whitespace + confusable match (unique only).
+		// Handles JSX/Rust/TS hunks where line 0 omits leading indent or nested
+		// lines drift by a few spaces/tabs while every line's trimmed text matches.
+		trimHits := findTrimmedLineBlock(content, lines, offsets, searchStartLine, searchEndLine, target, repl)
+		if len(trimHits) == 1 {
+			trimHits[0].hunkIdx = hunkNum
+			return trimHits, nil
+		}
+		if len(trimHits) > 1 {
+			hitPos := make([][2]int, len(trimHits))
+			for i, th := range trimHits {
+				hitPos[i] = [2]int{th.start, th.end}
+			}
+			return nil, fmt.Errorf("hunk %d: trimmed target matched %d times at lines %s (narrow startLine/endLine)",
+				hunkNum, len(trimHits), formatHitLines(offsets, hitPos))
+		}
 	}
 
 	// Failure: build diagnostic message with closest-line snippet and hint.
@@ -419,6 +436,94 @@ func findNormalizedLineBlock(content string, fileLines []string, offsets []int, 
 		})
 	}
 	return hits
+}
+
+// findTrimmedLineBlock matches whole-line blocks when every line matches after
+// confusable normalization and TrimSpace. It preserves file indentation cleanly,
+// including the common LLM case where only line 0 omits leading whitespace.
+func findTrimmedLineBlock(content string, fileLines []string, offsets []int, startLine, endLine int, target, repl string) []resolvedSpan {
+	if strings.TrimSpace(target) == "" {
+		return nil
+	}
+	hadTrailingNL := strings.HasSuffix(target, "\n")
+	trimTarget := target
+	if hadTrailingNL {
+		trimTarget = trimTarget[:len(trimTarget)-1]
+	}
+	tLines := strings.Split(trimTarget, "\n")
+	if len(tLines) == 0 {
+		return nil
+	}
+	normTarget := make([]string, len(tLines))
+	for i, l := range tLines {
+		normTarget[i] = strings.TrimSpace(normalizeConfusables(l))
+	}
+
+	targetIndent := commonIndent(tLines)
+	var hits []resolvedSpan
+	maxStart := endLine - len(tLines) + 1
+	for sLine := startLine; sLine <= maxStart; sLine++ {
+		cand := fileLines[sLine-1 : sLine-1+len(tLines)]
+		matched := true
+		for k := 0; k < len(tLines); k++ {
+			if strings.TrimSpace(normalizeConfusables(cand[k])) != normTarget[k] {
+				matched = false
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		bStart := offsets[sLine-1]
+		lastLineIdx := sLine - 1 + len(tLines) - 1
+		bEnd := len(content)
+		if lastLineIdx+1 < len(offsets) {
+			if hadTrailingNL {
+				bEnd = offsets[lastLineIdx+1]
+			} else {
+				bEnd = offsets[lastLineIdx+1] - 1
+			}
+		}
+		adjRepl := reindentTier4Replacement(repl, hadTrailingNL, targetIndent, cand)
+		hits = append(hits, resolvedSpan{
+			start:       bStart,
+			end:         bEnd,
+			replacement: adjRepl,
+		})
+	}
+	return hits
+}
+
+func reindentTier4Replacement(repl string, hadTrailingNL bool, targetIndent string, cand []string) string {
+	trimmedRepl := repl
+	keepTrailingNL := false
+	if hadTrailingNL && strings.HasSuffix(repl, "\n") {
+		trimmedRepl = strings.TrimSuffix(repl, "\n")
+		keepTrailingNL = true
+	}
+	fileIndent := commonIndent(cand)
+	rLines := strings.Split(trimmedRepl, "\n")
+	replIndent := commonIndent(rLines)
+
+	var out string
+	switch {
+	case len(rLines) > 1 && replIndent == "" && leadingIndent(rLines[0]) == "" &&
+		strings.TrimSpace(rLines[0]) != "" && leadingIndent(cand[0]) != "" &&
+		strings.HasPrefix(commonIndent(rLines[1:]), fileIndent) && fileIndent != "":
+		// Line 0 omitted leading indent while lines 1..N already carry full file indent.
+		rLines[0] = leadingIndent(cand[0]) + rLines[0]
+		out = strings.Join(rLines, "\n")
+	default:
+		baseIndent := targetIndent
+		if baseIndent == "" && replIndent != "" {
+			baseIndent = replIndent
+		}
+		out = reindentReplacement(trimmedRepl, baseIndent, fileIndent)
+	}
+	if keepTrailingNL {
+		out += "\n"
+	}
+	return out
 }
 
 func formatMismatchDiagnostic(fileLines []string, h editHunk, target string, hunkNum int) string {
