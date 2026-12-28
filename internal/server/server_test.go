@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -277,6 +278,24 @@ func TestWorkspaceAdminAPIs(t *testing.T) {
 	h.ServeHTTP(recCall2, reqCall2)
 	if recCall2.Code != http.StatusOK || !strings.Contains(recCall2.Body.String(), `"isError":false`) {
 		t.Fatalf("expected isError=false with single workspace, got %d: %s", recCall2.Code, recCall2.Body.String())
+	}
+
+	// Remove non-existent/deleted folder from recentProjects via /api/recents/remove
+	_ = os.RemoveAll(dirB)
+	rmRecentBody, _ := json.Marshal(map[string]string{"path": dirB})
+	reqRmRecent := httptest.NewRequest(http.MethodPost, "/api/recents/remove", bytes.NewReader(rmRecentBody))
+	reqRmRecent.Host = "127.0.0.1:9494"
+	reqRmRecent.Header.Set("X-MCP-Gate-Admin", cfg.AdminSecret)
+	reqRmRecent.Header.Set("Content-Type", "application/json")
+	recRmRecent := httptest.NewRecorder()
+	h.ServeHTTP(recRmRecent, reqRmRecent)
+	if recRmRecent.Code != http.StatusOK || !strings.Contains(recRmRecent.Body.String(), `"success":true`) {
+		t.Fatalf("expected 200 removing recent project, got %d: %s", recRmRecent.Code, recRmRecent.Body.String())
+	}
+	for _, rp := range cfg.Snapshot().RecentProjects {
+		if rp == dirB {
+			t.Fatalf("expected %q removed from RecentProjects, still present", dirB)
+		}
 	}
 }
 

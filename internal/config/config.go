@@ -438,7 +438,8 @@ func (s *State) RemoveWorkspace(name string) error {
 		return errors.New("workspace name is required")
 	}
 	s.mu.Lock()
-	if _, ok := s.Workspaces[name]; !ok {
+	wsPath, ok := s.Workspaces[name]
+	if !ok {
 		s.mu.Unlock()
 		return fmt.Errorf("unknown workspace %q", name)
 	}
@@ -447,6 +448,9 @@ func (s *State) RemoveWorkspace(name string) error {
 		return errors.New("cannot remove the only registered workspace")
 	}
 	delete(s.Workspaces, name)
+	if _, statErr := os.Stat(wsPath); statErr != nil {
+		s.Recents = removeStringMatch(s.Recents, wsPath)
+	}
 	if len(s.Workspaces) == 1 {
 		for _, p := range s.Workspaces {
 			s.ProjectRoot = p
@@ -455,6 +459,37 @@ func (s *State) RemoveWorkspace(name string) error {
 	s.mu.Unlock()
 	_ = s.savePersistent()
 	return nil
+}
+
+// RemoveRecent removes a path from RecentProjects without requiring the folder
+// to exist on disk (so stale/renamed folders can be cleaned up from the UI).
+func (s *State) RemoveRecent(path string) error {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return errors.New("path is required")
+	}
+	s.mu.Lock()
+	next := removeStringMatch(s.Recents, path)
+	if len(next) == len(s.Recents) {
+		s.mu.Unlock()
+		return fmt.Errorf("recent project not found: %s", path)
+	}
+	s.Recents = next
+	s.mu.Unlock()
+	_ = s.savePersistent()
+	return nil
+}
+
+func removeStringMatch(items []string, target string) []string {
+	cleanTarget := filepath.Clean(target)
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		if item == target || filepath.Clean(item) == cleanTarget {
+			continue
+		}
+		out = append(out, item)
+	}
+	return out
 }
 
 // ResolveWorkspace selects a workspace according to Option B rules:

@@ -233,6 +233,18 @@
     tick();
   }
 
+  async function removeRecent(path) {
+    if (!path) return;
+    const r = await fetch('/api/recents/remove', {
+      method: 'POST',
+      headers: hdrs(true),
+      body: JSON.stringify({ path }),
+    });
+    const d = await r.json();
+    $('projMsg').textContent = d.success ? '' : (d.error || 'Failed');
+    tick();
+  }
+
   async function addSkillsDir() {
     const p = $('skillsDirInput').value.trim();
     if (!p) return;
@@ -619,7 +631,10 @@
 
       const extraRecents = (d.recentProjects || []).filter((p) => !wsPaths.has(p)).slice(0, 4);
       $('recents').innerHTML = extraRecents.length ? extraRecents.map((p) =>
-        '<button class="recent-btn" data-project="' + esc(p) + '"><span>' + esc(p) + '</span><span>+ ADD</span></button>'
+        '<div class="recent-row">' +
+          '<button class="recent-btn" data-project="' + esc(p) + '"><span>' + esc(p) + '</span><span>+ ADD</span></button>' +
+          '<button class="danger recent-rm-btn" data-recent-remove="' + esc(p) + '" title="Remove from recent projects">×</button>' +
+        '</div>'
       ).join('') : '';
 
       const skillsDirs = d.skillsDirs || [];
@@ -847,6 +862,11 @@
     if (btn) removeWorkspace(btn.dataset.wsRemove);
   });
   $('recents').addEventListener('click', (e) => {
+    const rmBtn = e.target.closest('button[data-recent-remove]');
+    if (rmBtn) {
+      removeRecent(rmBtn.dataset.recentRemove);
+      return;
+    }
     const btn = e.target.closest('button[data-project]');
     if (btn) addWorkspace(btn.dataset.project);
   });

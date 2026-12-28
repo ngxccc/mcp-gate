@@ -562,11 +562,15 @@ button:disabled:hover { border-color: var(--border); background: var(--secondary
 button.danger:disabled:hover { border-color: var(--destructive); background: transparent; color: var(--status-danger); }
 
 .recents { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; }
+.recent-row { display: flex; gap: 6px; align-items: stretch; }
 .recent-btn {
+  flex: 1; min-width: 0;
   text-align: left; font-family: ui-monospace, monospace; font-size: 11.5px;
-  display: flex; justify-content: space-between; align-items: center;
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
 }
+.recent-btn span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent-btn.active { border-color: var(--ring); }
+.recent-rm-btn { padding: 4px 10px; font-size: 14px; line-height: 1; flex-shrink: 0; }
 
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }

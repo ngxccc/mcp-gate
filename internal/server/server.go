@@ -183,6 +183,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleAddWorkspace(w, r)
 	case r.Method == http.MethodPost && path == "/api/workspaces/remove":
 		s.handleRemoveWorkspace(w, r)
+	case r.Method == http.MethodPost && path == "/api/recents/remove":
+		s.handleRemoveRecent(w, r)
 	case r.Method == http.MethodPost && path == "/api/skills-dirs":
 		s.handleAddSkillsDir(w, r)
 	case r.Method == http.MethodPost && path == "/api/skills-dirs/remove":
@@ -711,6 +713,23 @@ func (s *Server) handleRemoveWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "workspaces": s.cfg.ListWorkspaces()})
+}
+
+func (s *Server) handleRemoveRecent(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Path string `json:"path"`
+	}
+	raw, _ := readBody(r, 16384)
+	if err := json.Unmarshal(raw, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON"})
+		return
+	}
+	if err := s.cfg.RemoveRecent(body.Path); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+	snap := s.cfg.Snapshot()
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "recentProjects": snap.RecentProjects})
 }
 
 func (s *Server) handleAddSkillsDir(w http.ResponseWriter, r *http.Request) {
