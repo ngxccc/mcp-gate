@@ -163,7 +163,7 @@ func TestGitSplitCommitTopoOrderAndMultiHunk(t *testing.T) {
 			{"type":"feat","scope":"a","summary":"compute 10 in a","hunks":[{"path":"main.go","indices":[1]}]}
 		]
 	}`
-	dryOut, err := reg.Call(ctx, "git_split_commit", json.RawMessage(plan))
+	dryOut, err := reg.Call(ctx, "git_commit", json.RawMessage(plan))
 	if err != nil {
 		t.Fatalf("dryRun split failed: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestGitSplitCommitTopoOrderAndMultiHunk(t *testing.T) {
 
 	// Execute for real
 	realPlan := strings.Replace(plan, `"dryRun": true`, `"dryRun": false`, 1)
-	out, err := reg.Call(ctx, "git_split_commit", json.RawMessage(realPlan))
+	out, err := reg.Call(ctx, "git_commit", json.RawMessage(realPlan))
 	if err != nil {
 		t.Fatalf("git_split_commit failed: %v", err)
 	}
@@ -225,7 +225,7 @@ func TestGitSplitCommitValidationErrors(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(proj, "README.md"), []byte("# demo\nchanged\n"), 0o644)
 
 	// Cycle detection + duplicate file claim
-	cycleOut, err := reg.Call(ctx, "git_split_commit", json.RawMessage(`{
+	cycleOut, err := reg.Call(ctx, "git_commit", json.RawMessage(`{
 		"dryRun": true,
 		"commits": [
 			{"type":"docs","summary":"first","files":["README.md"],"dependencies":[1]},

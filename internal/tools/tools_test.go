@@ -390,7 +390,7 @@ func TestToolAnnotationsAndDynamicFiltering(t *testing.T) {
 	ro := true
 	cfg.UpdateSettings(&ro, nil, nil, nil, nil)
 	for _, tm := range reg.List() {
-		if tm.Name == "apply_edits" || tm.Name == "delete_file" || tm.Name == "move_file" || tm.Name == "git_commit" || tm.Name == "git_split_commit" {
+		if tm.Name == "apply_edits" || tm.Name == "delete_file" || tm.Name == "move_file" || tm.Name == "git_commit" {
 			t.Fatalf("expected write tool %q to be hidden in ReadOnly mode", tm.Name)
 		}
 	}

@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -98,11 +99,11 @@ func (r *Registry) commitTools() []ToolDef {
 		},
 		{
 			Name:        "git_commit",
-			Description: "Create a Conventional Commit with selective file/hunk staging, stageAll, or dryRun (never pushes).",
+			Description: "Create one Conventional Commit or a dependency-ordered batch via commits[] (never pushes).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"type":     map[string]any{"type": "string", "description": "feat|fix|refactor|perf|docs|test|build|ci|chore|style|revert|deps|security|config"},
+					"type":     map[string]any{"type": "string"},
 					"scope":    map[string]any{"type": "string"},
 					"breaking": map[string]any{"type": "boolean"},
 					"summary":  map[string]any{"type": "string"},
@@ -122,52 +123,15 @@ func (r *Registry) commitTools() []ToolDef {
 					},
 					"stageAll": map[string]any{"type": "boolean"},
 					"dryRun":   map[string]any{"type": "boolean"},
+					"commits": map[string]any{
+						"type":        "array",
+						"description": "Multi-commit split plan; each item accepts type, scope, breaking, summary, details, footers, files, hunks, dependencies.",
+						"items":       map[string]any{"type": "object"},
+					},
 				},
-				"required": []string{"type", "summary"},
 			},
 			Write: true,
 			Run:   r.handleGitCommit,
-		},
-		{
-			Name:        "git_split_commit",
-			Description: "Create multiple atomic Conventional Commits in dependency order with file/hunk selection and dryRun.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"commits": map[string]any{
-						"type": "array",
-						"items": map[string]any{
-							"type": "object",
-							"properties": map[string]any{
-								"type":         map[string]any{"type": "string"},
-								"scope":        map[string]any{"type": "string"},
-								"breaking":     map[string]any{"type": "boolean"},
-								"summary":      map[string]any{"type": "string"},
-								"details":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-								"footers":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-								"files":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-								"dependencies": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}},
-								"hunks": map[string]any{
-									"type": "array",
-									"items": map[string]any{
-										"type": "object",
-										"properties": map[string]any{
-											"path":    map[string]any{"type": "string"},
-											"indices": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}},
-										},
-										"required": []string{"path", "indices"},
-									},
-								},
-							},
-							"required": []string{"type", "summary"},
-						},
-					},
-					"dryRun": map[string]any{"type": "boolean"},
-				},
-				"required": []string{"commits"},
-			},
-			Write: true,
-			Run:   r.handleGitSplitCommit,
 		},
 	}
 }
@@ -268,6 +232,12 @@ func (r *Registry) handleGitCommitContext(ctx context.Context, raw json.RawMessa
 }
 
 func (r *Registry) handleGitCommit(ctx context.Context, raw json.RawMessage) (string, error) {
+	var probe struct {
+		Commits json.RawMessage `json:"commits"`
+	}
+	if err := json.Unmarshal(raw, &probe); err == nil && len(bytes.TrimSpace(probe.Commits)) > 0 && string(bytes.TrimSpace(probe.Commits)) != "null" {
+		return r.handleGitSplitCommit(ctx, raw)
+	}
 	a, err := decodeArgs[struct {
 		Type     string         `json:"type"`
 		Scope    string         `json:"scope"`
