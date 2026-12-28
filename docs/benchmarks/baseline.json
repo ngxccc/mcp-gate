@@ -15,8 +15,8 @@
       "totalRespBytes": 15708,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 77,
-      "p95Us": 4938
+      "p50Us": 95,
+      "p95Us": 5419
     },
     {
       "id": "S1_explore_batched",
@@ -28,8 +28,21 @@
       "totalRespBytes": 10690,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 241,
-      "p95Us": 5300
+      "p50Us": 544,
+      "p95Us": 6132
+    },
+    {
+      "id": "S1_explore_symbol",
+      "description": "Multi-file exploration via quick_outline (skeleton) + read_slices (path::Symbol)",
+      "toolCalls": 2,
+      "logicalOps": 9,
+      "callsPer10Ops": 2.22,
+      "totalReqBytes": 218,
+      "totalRespBytes": 2755,
+      "truncationRate": 0,
+      "errorRate": 0,
+      "p50Us": 392,
+      "p95Us": 901
     },
     {
       "id": "S2_refactor_naive",
@@ -41,8 +54,8 @@
       "totalRespBytes": 112,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 69,
-      "p95Us": 96
+      "p50Us": 73,
+      "p95Us": 517
     },
     {
       "id": "S2_refactor_batched",
@@ -54,8 +67,8 @@
       "totalRespBytes": 1748,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 257,
-      "p95Us": 287
+      "p50Us": 240,
+      "p95Us": 319
     },
     {
       "id": "S2_edit_mismatch",
@@ -67,8 +80,8 @@
       "totalRespBytes": 19,
       "truncationRate": 0,
       "errorRate": 0.5,
-      "p50Us": 59,
-      "p95Us": 75
+      "p50Us": 51,
+      "p95Us": 78
     },
     {
       "id": "S3_large_payload",
@@ -77,11 +90,11 @@
       "logicalOps": 3,
       "callsPer10Ops": 10,
       "totalReqBytes": 142,
-      "totalRespBytes": 58897,
+      "totalRespBytes": 21858,
       "truncationRate": 0.6667,
       "errorRate": 0,
-      "p50Us": 350,
-      "p95Us": 3167
+      "p50Us": 579,
+      "p95Us": 7130
     },
     {
       "id": "S4_checks_compact",
@@ -93,8 +106,8 @@
       "totalRespBytes": 43,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 160266,
-      "p95Us": 204195
+      "p50Us": 206282,
+      "p95Us": 210948
     },
     {
       "id": "S4_checks_full",
@@ -106,13 +119,13 @@
       "totalRespBytes": 157,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 151635,
-      "p95Us": 178988
+      "p50Us": 177200,
+      "p95Us": 195286
     }
   ],
   "protocol": {
     "toolsCount": 31,
-    "toolsListBytes": 18993,
+    "toolsListBytes": 19371,
     "sampleCallWireBytes": 710,
     "sampleCallBodyBytes": 591,
     "perToolSchemaBytes": [
@@ -125,12 +138,12 @@
         "bytes": 1584
       },
       {
-        "name": "apply_edits",
-        "bytes": 1089
+        "name": "batch_search",
+        "bytes": 1103
       },
       {
-        "name": "batch_search",
-        "bytes": 996
+        "name": "apply_edits",
+        "bytes": 1089
       },
       {
         "name": "git_commit_context",
@@ -138,11 +151,11 @@
       },
       {
         "name": "read_slices",
-        "bytes": 805
+        "bytes": 883
       },
       {
         "name": "run_checks",
-        "bytes": 749
+        "bytes": 776
       },
       {
         "name": "read_skill",
@@ -153,6 +166,10 @@
         "bytes": 583
       },
       {
+        "name": "quick_outline",
+        "bytes": 579
+      },
+      {
         "name": "probe_tools",
         "bytes": 576
       },
@@ -161,16 +178,12 @@
         "bytes": 569
       },
       {
+        "name": "read_file",
+        "bytes": 550
+      },
+      {
         "name": "write_files",
         "bytes": 529
-      },
-      {
-        "name": "quick_outline",
-        "bytes": 527
-      },
-      {
-        "name": "read_file",
-        "bytes": 493
       },
       {
         "name": "search_files",
@@ -179,6 +192,10 @@
       {
         "name": "edit_file",
         "bytes": 478
+      },
+      {
+        "name": "read_files",
+        "bytes": 473
       },
       {
         "name": "move_file",
@@ -199,10 +216,6 @@
       {
         "name": "git_diff",
         "bytes": 417
-      },
-      {
-        "name": "read_files",
-        "bytes": 416
       },
       {
         "name": "get_file_info",

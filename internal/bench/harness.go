@@ -295,6 +295,15 @@ func RunBaseline(baseDir string, iterations int) (BaselineReport, error) {
 			},
 		},
 		{
+			id:         "S1_explore_symbol",
+			desc:       "Multi-file exploration via quick_outline (skeleton) + read_slices (path::Symbol)",
+			logicalOps: 9,
+			steps: []toolStep{
+				{"quick_outline", `{"paths":["pkg/alpha.go","pkg/beta.go","pkg/gamma.go","pkg/delta.go"],"mode":"skeleton"}`},
+				{"read_slices", `{"lineRanges":["pkg/alpha.go::AlphaHandler","pkg/beta.go::BetaHandler","pkg/gamma.go::GammaHandler","pkg/delta.go::DeltaHandler"]}`},
+			},
+		},
+		{
 			id:         "S2_refactor_naive",
 			desc:       "Cross-file 6-hunk refactor via 6x serial edit_file",
 			logicalOps: 6,

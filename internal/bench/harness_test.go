@@ -32,6 +32,7 @@ func TestBaselineScenariosDeterministic(t *testing.T) {
 	required := []string{
 		"S1_explore_naive",
 		"S1_explore_batched",
+		"S1_explore_symbol",
 		"S2_refactor_naive",
 		"S2_refactor_batched",
 		"S2_edit_mismatch",
@@ -59,6 +60,13 @@ func TestBaselineScenariosDeterministic(t *testing.T) {
 	if byID["S1_explore_batched"].TotalRespBytes >= byID["S1_explore_naive"].TotalRespBytes {
 		t.Fatalf("expected batched S1 bytes (%d) < naive (%d)", byID["S1_explore_batched"].TotalRespBytes, byID["S1_explore_naive"].TotalRespBytes)
 	}
+	// Symbol-first exploration (skeleton + path::Symbol) must beat batched exploration on both calls and bytes.
+	if byID["S1_explore_symbol"].ToolCalls >= byID["S1_explore_batched"].ToolCalls {
+		t.Fatalf("expected symbol S1 calls (%d) < batched (%d)", byID["S1_explore_symbol"].ToolCalls, byID["S1_explore_batched"].ToolCalls)
+	}
+	if byID["S1_explore_symbol"].TotalRespBytes >= byID["S1_explore_batched"].TotalRespBytes {
+		t.Fatalf("expected symbol S1 bytes (%d) < batched (%d)", byID["S1_explore_symbol"].TotalRespBytes, byID["S1_explore_batched"].TotalRespBytes)
+	}
 
 	// Batched refactor must use fewer tool calls than naive serial edits and both must succeed cleanly.
 	if byID["S2_refactor_naive"].ErrorRate != 0 || byID["S2_refactor_batched"].ErrorRate != 0 {
@@ -74,9 +82,12 @@ func TestBaselineScenariosDeterministic(t *testing.T) {
 		t.Fatalf("expected S2_edit_mismatch error rate > 0, got %v", byID["S2_edit_mismatch"].ErrorRate)
 	}
 
-	// Large payload stress must trigger truncations.
+	// Large payload stress must trigger truncations and stay bounded under ~9 KB/call.
 	if byID["S3_large_payload"].TruncationRate <= 0 {
 		t.Fatalf("expected S3_large_payload truncation rate > 0, got %v", byID["S3_large_payload"].TruncationRate)
+	}
+	if byID["S3_large_payload"].TotalRespBytes > 27000 {
+		t.Fatalf("expected S3_large_payload bytes <= 27000, got %d", byID["S3_large_payload"].TotalRespBytes)
 	}
 
 	// Compact checks must return fewer bytes than full checks.
