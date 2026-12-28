@@ -210,6 +210,66 @@ describe('authenticate', () => {
 			t.Fatalf("expected verifyJwt definition in tools/call response, got:\n%s", lines[2])
 		}
 	})
+
+	// 5. E2E: mcp-gate snapshot (--format text & --format agy-hook).
+	t.Run("snapshot_text_and_agy_hook", func(t *testing.T) {
+		cmd := exec.Command(bin, "snapshot", "--project", proj, "--format", "agy-hook")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("snapshot agy-hook failed (%v): %s", err, string(out))
+		}
+		var env struct {
+			InjectSteps []struct {
+				SystemMessage struct {
+					SystemMessage string `json:"systemMessage"`
+				} `json:"systemMessage"`
+			} `json:"injectSteps"`
+		}
+		if err := json.Unmarshal(out, &env); err != nil {
+			t.Fatalf("unmarshal snapshot hook: %v\nraw=%s", err, string(out))
+		}
+		if len(env.InjectSteps) != 1 || !strings.Contains(env.InjectSteps[0].SystemMessage.SystemMessage, "src/") {
+			t.Fatalf("unexpected snapshot hook payload: %s", string(out))
+		}
+
+		// Fail-open on nonexistent dir in agy-hook mode.
+		cmdFail := exec.Command(bin, "snapshot", "--project", filepath.Join(proj, "does-not-exist"), "--format", "agy-hook")
+		outFail, err := cmdFail.CombinedOutput()
+		if err != nil {
+			t.Fatalf("expected fail-open exit 0, got %v: %s", err, string(outFail))
+		}
+		if strings.TrimSpace(string(outFail)) != "{}" {
+			t.Fatalf("expected fail-open {}, got %q", string(outFail))
+		}
+	})
+
+	// 6. E2E: mcp-gate init agy --dest & init omp --print.
+	t.Run("init_agy_install_and_omp_print", func(t *testing.T) {
+		dest := filepath.Join(t.TempDir(), "agy-plugin")
+		cmd := exec.Command(bin, "init", "agy", "--dest", dest, "--profile", "fast")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("init agy failed (%v): %s", err, string(out))
+		}
+		for _, rel := range []string{"plugin.json", "mcp_config.json", "hooks.json", "rules/AGENTS.md"} {
+			raw, err := os.ReadFile(filepath.Join(dest, filepath.FromSlash(rel)))
+			if err != nil {
+				t.Fatalf("missing generated %s: %v", rel, err)
+			}
+			if strings.HasSuffix(rel, ".json") && !json.Valid(raw) {
+				t.Fatalf("invalid JSON in %s:\n%s", rel, string(raw))
+			}
+		}
+
+		cmdPrint := exec.Command(bin, "init", "omp", "--print")
+		outPrint, err := cmdPrint.CombinedOutput()
+		if err != nil {
+			t.Fatalf("init omp --print failed (%v): %s", err, string(outPrint))
+		}
+		if !strings.Contains(string(outPrint), "=== mcp.json ===") || !strings.Contains(string(outPrint), "=== AGENTS.md ===") {
+			t.Fatalf("unexpected init omp --print output:\n%s", string(outPrint))
+		}
+	})
 }
 
 func BenchmarkCLIColdStart(b *testing.B) {
@@ -227,6 +287,17 @@ func BenchmarkCLIColdStart(b *testing.B) {
 		)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			b.Fatalf("cli failed: %v\n%s", err, string(out))
+		}
+	}
+}
+
+func BenchmarkSnapshotAgyHook(b *testing.B) {
+	bin := buildTestBinary(b)
+	b.ResetTimer()
+	for b.Loop() {
+		cmd := exec.Command(bin, "snapshot", "--project", "../..", "--format", "agy-hook")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			b.Fatalf("snapshot failed: %v\n%s", err, string(out))
 		}
 	}
 }

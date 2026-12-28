@@ -35,6 +35,12 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "cli" {
 		os.Exit(runCLISubcommand(os.Args[2:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "snapshot" {
+		os.Exit(runSnapshotSubcommand(os.Args[2:], os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "init" {
+		os.Exit(runInitSubcommand(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "telemetry" {
 		os.Exit(runTelemetrySubcommand(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	}

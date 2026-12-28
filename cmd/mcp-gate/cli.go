@@ -52,6 +52,8 @@ Commands:
   stdio [options] [dir]     Run MCP server over stdin/stdout (default --profile fast for local agents like agy/omp)
   cli [options] <tool> [json]
                             Invoke a tool directly without MCP handshake (ideal for /swarm workers & scripts)
+  snapshot [options] [dir]  Emit compact project snapshot (--format text|agy-hook, 250ms fail-open)
+  init <agy|omp> [options]  Install or --print host adapter files (plugin, hooks, MCP config, rules)
   telemetry [path] [--all] [--json]
                             Summarize JSONL tool-call telemetry logs
 
