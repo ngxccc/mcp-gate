@@ -40,7 +40,7 @@ var DefaultAllowedCommands = []string{
 	"head", "tail", "wc", "stat", "file", "uname", "whoami", "id",
 }
 
-// Persistent holds user preferences saved in ~/.mcp-gate/config.json.
+// Persistent holds user preferences saved in ~/.config/mcp-gate/config.json.
 // Dangerous toggles (AllowRawShell, SkipJail) are intentionally NOT persisted
 // so restarts always fail safe.
 type Persistent struct {
@@ -108,11 +108,20 @@ type Snapshot struct {
 }
 
 func DefaultHomeDir() string {
+	return DefaultHomeDirWithEnv(os.Getenv)
+}
+
+func DefaultHomeDirWithEnv(getenv func(string) string) string {
+	if getenv != nil {
+		if xdg := strings.TrimSpace(getenv("XDG_CONFIG_HOME")); xdg != "" {
+			return filepath.Join(xdg, "mcp-gate")
+		}
+	}
 	h, err := os.UserHomeDir()
 	if err != nil || h == "" {
-		return filepath.Join(os.TempDir(), ".mcp-gate")
+		return filepath.Join(os.TempDir(), "mcp-gate")
 	}
-	return filepath.Join(h, ".mcp-gate")
+	return filepath.Join(h, ".config", "mcp-gate")
 }
 
 func NewState(homeDir string) (*State, error) {

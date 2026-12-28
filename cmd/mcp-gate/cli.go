@@ -44,7 +44,7 @@ Usage:
   mcp-gate [project-dir] [options]
 
 Commands:
-  start [options] [dir]     Run mcp-gate detached in the background (logs to ~/.mcp-gate/mcp-gate.log)
+  start [options] [dir]     Run mcp-gate detached in the background (logs to ~/.config/mcp-gate/mcp-gate.log)
   stop                      Stop the background mcp-gate process
   restart [options] [dir]   Stop and restart mcp-gate in the background
   status                    Show daemon status, PID, config, and workspaces
@@ -72,7 +72,7 @@ Server options:
 
 Authentication options:
   -t, --token <token>       Explicit master token (min 16 chars; overrides MCP_GATE_TOKEN)
-      --rotate-token        Generate and persist a new master token in ~/.mcp-gate/token
+      --rotate-token        Generate and persist a new master token in ~/.config/mcp-gate/token
 
 Security options:
       --read-only           Block all file writes and edits

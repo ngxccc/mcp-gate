@@ -91,7 +91,7 @@ func main() {
 	}
 
 	// Apply startup flags/env overrides only when explicitly set so persisted
-	// safe preferences in ~/.mcp-gate/config.json survive plain restarts.
+	// safe preferences in ~/.config/mcp-gate/config.json survive plain restarts.
 	var roPtr, shPtr, rawPtr, jailPtr *bool
 	if opts.ReadOnly || os.Getenv("MCP_GATE_READ_ONLY") == "1" {
 		v := true

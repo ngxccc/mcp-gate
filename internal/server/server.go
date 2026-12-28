@@ -638,7 +638,7 @@ func renderConsentPage(w http.ResponseWriter, req security.OAuthAuthRequest, err
   <p>Client <strong>%s</strong> requests access to your local mcp-gate workspace.<br>Redirect URI: <code>%s</code></p>
   %s
   <input type="hidden" name="request_id" value="%s">
-  <label for="master_token">Enter your mcp-gate Master Token (from <code>~/.mcp-gate/token</code> or dashboard):</label>
+  <label for="master_token">Enter your mcp-gate Master Token (from <code>~/.config/mcp-gate/token</code> or dashboard):</label>
   <input id="master_token" type="password" name="master_token" placeholder="Master token" autocomplete="off">
   <div class="actions">
     <button type="submit" name="action" value="approve" class="primary">Approve Access</button>
