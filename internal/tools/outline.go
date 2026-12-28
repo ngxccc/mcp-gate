@@ -26,7 +26,27 @@ var (
 		{"func", regexp.MustCompile(`^\s*(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][A-Za-z0-9_$]*)`)},
 		{"type", regexp.MustCompile(`^\s*(?:export\s+)?(?:interface|type|enum)\s+([A-Za-z_$][A-Za-z0-9_$]*)`)},
 		{"const", regexp.MustCompile(`^\s*(?:export\s+)?(?:const|let)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(?:async\s+)?(?:\(|function|class)`)},
+		{"suite", regexp.MustCompile(`^\s*(?:describe|context)\s*(?:\.(?:only|skip|todo))?\s*\(\s*['"` + "`" + `]([^'"` + "`" + `]+)`)},
+		{"test", regexp.MustCompile(`^\s*(?:it|test)\s*(?:\.(?:only|skip|todo))?\s*\(\s*['"` + "`" + `]([^'"` + "`" + `]+)`)},
 		{"method", regexp.MustCompile(`^\s{2,4}(?:public|private|protected|static|async|\s)*([A-Za-z_$][A-Za-z0-9_$]*)\s*\([^)]*\)\s*(?::\s*[^\{]+)?\{`)},
+	}
+	sfcPatterns = append([]outlinePattern{
+		{"block", regexp.MustCompile(`^\s*<(template|script|style)\b[^>]*>`)},
+		{"macro", regexp.MustCompile(`^\s*(?:const\s+\w+\s*=\s*)?(defineProps|defineEmits|defineExpose|defineModel|defineSlots)\b`)},
+		{"prop", regexp.MustCompile(`^\s*export\s+let\s+([A-Za-z_$][A-Za-z0-9_$]*)`)},
+	}, jsPatterns...)
+	sqlPatterns = []outlinePattern{
+		{"table", regexp.MustCompile(`(?i)^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP(?:ORARY)?\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z0-9_."]+)`)},
+		{"view", regexp.MustCompile(`(?i)^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:MATERIALIZED\s+)?VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z0-9_."]+)`)},
+		{"index", regexp.MustCompile(`(?i)^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z0-9_."]+)`)},
+		{"func", regexp.MustCompile(`(?i)^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE|TRIGGER)\s+([A-Za-z0-9_."]+)`)},
+		{"type", regexp.MustCompile(`(?i)^\s*CREATE\s+(?:TYPE|SCHEMA|DOMAIN)\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z0-9_."]+)`)},
+		{"alter", regexp.MustCompile(`(?i)^\s*ALTER\s+(?:TABLE|VIEW|TYPE|INDEX)\s+(?:IF\s+EXISTS\s+)?([A-Za-z0-9_."]+)`)},
+		{"cte", regexp.MustCompile(`(?i)^\s*WITH\s+(?:RECURSIVE\s+)?([A-Za-z0-9_"]+)\s+AS\s*\(`)},
+	}
+	cssPatterns = []outlinePattern{
+		{"at-rule", regexp.MustCompile(`^\s*(@(?:media|keyframes|layer|supports|container|mixin|function|font-face)\b[^{]*)\{`)},
+		{"rule", regexp.MustCompile(`^\s*([.#:\[&*a-zA-Z][^{};/@]*?)\s*\{`)},
 	}
 	pyPatterns = []outlinePattern{
 		{"class", regexp.MustCompile(`^\s*class\s+([A-Za-z_][A-Za-z0-9_]*)`)},
@@ -38,11 +58,12 @@ var (
 		{"impl", regexp.MustCompile(`^\s*impl(?:<[^>]+>)?\s+([A-Za-z_][A-Za-z0-9_:<>,\s]*)`)},
 		{"fn", regexp.MustCompile(`^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)`)},
 	}
-	mdPattern   = regexp.MustCompile(`^(#{1,6})\s+(.+)`)
-	yamlPattern = regexp.MustCompile(`^([A-Za-z0-9_.-]+):\s*(?:$|[^ ])`)
-	jsonPattern = regexp.MustCompile(`^\s{2}"([^"]+)"\s*:`)
-	cssPattern  = regexp.MustCompile(`^([.#@][A-Za-z0-9_-][^{]*)\{`)
-	htmlPattern = regexp.MustCompile(`<(script|style|template|section|main|header|footer|form)\b`)
+	mdPattern        = regexp.MustCompile(`^(#{1,6})\s+(.+)`)
+	yamlPattern      = regexp.MustCompile(`^([A-Za-z0-9_.-]+):\s*(?:$|[^ ])`)
+	yamlSubPattern   = regexp.MustCompile(`^  ([A-Za-z0-9_.-]+):\s*(?:$|#)`)
+	yamlIndentSymbol = []outlinePattern{{"key", yamlPattern}}
+	jsonPattern      = regexp.MustCompile(`^\s{2}"([^"]+)"\s*:`)
+	htmlPattern      = regexp.MustCompile(`<(script|style|template|section|main|header|footer|form)\b`)
 )
 
 func buildOutline(relPath, content string) string {
@@ -53,8 +74,12 @@ func buildOutline(relPath, content string) string {
 	switch ext {
 	case ".go":
 		hits = matchPatterns(lines, goPatterns)
-	case ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".vue", ".svelte":
+	case ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx":
 		hits = matchPatterns(lines, jsPatterns)
+	case ".vue", ".svelte":
+		hits = matchPatterns(lines, sfcPatterns)
+	case ".sql":
+		hits = matchPatterns(lines, sqlPatterns)
 	case ".py", ".pyi":
 		hits = matchPatterns(lines, pyPatterns)
 	case ".rs":
@@ -67,8 +92,12 @@ func buildOutline(relPath, content string) string {
 		}
 	case ".yaml", ".yml":
 		for i, l := range lines {
-			if m := yamlPattern.FindStringSubmatch(l); m != nil {
+			if strings.TrimSpace(l) == "---" {
+				hits = append(hits, fmt.Sprintf("L%d: ---", i+1))
+			} else if m := yamlPattern.FindStringSubmatch(l); m != nil {
 				hits = append(hits, fmt.Sprintf("L%d: %s", i+1, m[1]))
+			} else if m := yamlSubPattern.FindStringSubmatch(l); m != nil {
+				hits = append(hits, fmt.Sprintf("L%d:   %s", i+1, m[1]))
 			}
 		}
 	case ".json":
@@ -78,11 +107,7 @@ func buildOutline(relPath, content string) string {
 			}
 		}
 	case ".css", ".scss":
-		for i, l := range lines {
-			if m := cssPattern.FindStringSubmatch(strings.TrimSpace(l)); m != nil {
-				hits = append(hits, fmt.Sprintf("L%d: %s", i+1, strings.TrimSpace(m[1])))
-			}
-		}
+		hits = matchPatterns(lines, cssPatterns)
 	case ".html", ".htm":
 		for i, l := range lines {
 			if m := htmlPattern.FindStringSubmatch(l); m != nil {

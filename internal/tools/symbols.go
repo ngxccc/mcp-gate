@@ -57,8 +57,16 @@ func extractSymbols(relPath, content string) []SymbolSpan {
 			return spans
 		}
 		return extractBraceSymbols(lines, goPatterns)
-	case ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".vue", ".svelte":
+	case ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx":
 		return extractBraceSymbols(lines, jsPatterns)
+	case ".vue", ".svelte":
+		return extractBraceSymbols(lines, sfcPatterns)
+	case ".css", ".scss":
+		return extractBraceSymbols(lines, cssPatterns)
+	case ".sql":
+		return extractBraceSymbols(lines, sqlPatterns)
+	case ".yaml", ".yml":
+		return extractIndentSymbols(lines, yamlIndentSymbol)
 	case ".rs":
 		return extractBraceSymbols(lines, rsPatterns)
 	case ".py", ".pyi":
