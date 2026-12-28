@@ -200,8 +200,14 @@ describe('authenticate', () => {
 		if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil {
 			t.Fatalf("unmarshal tools/list: %v", err)
 		}
-		if len(listResp.Result.Tools) != 8 {
-			t.Fatalf("expected 8 fast-profile tools, got %d", len(listResp.Result.Tools))
+		expectedFastTools := 7
+		if _, err := exec.LookPath("ast-grep"); err == nil {
+			expectedFastTools = 8
+		} else if _, err := exec.LookPath("sg"); err == nil {
+			expectedFastTools = 8
+		}
+		if len(listResp.Result.Tools) != expectedFastTools {
+			t.Fatalf("expected %d fast-profile tools, got %d", expectedFastTools, len(listResp.Result.Tools))
 		}
 		if len(lines[1]) > 6*1024 {
 			t.Fatalf("stdio fast tools/list response %d B exceeds 6 KB", len(lines[1]))
