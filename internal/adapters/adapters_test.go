@@ -17,8 +17,8 @@ func TestRenderAgyTemplatesValidJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Render(agy): %v", err)
 	}
-	if len(files) != 4 {
-		t.Fatalf("expected 4 agy template files, got %d", len(files))
+	if len(files) != 5 {
+		t.Fatalf("expected 5 agy template files, got %d", len(files))
 	}
 
 	byPath := map[string]string{}
@@ -31,7 +31,7 @@ func TestRenderAgyTemplatesValidJSON(t *testing.T) {
 		}
 	}
 
-	for _, req := range []string{"plugin.json", "mcp_config.json", "hooks.json", "rules/AGENTS.md"} {
+	for _, req := range []string{"assets/logo.svg", "plugin.json", "mcp_config.json", "hooks.json", "rules/AGENTS.md"} {
 		if _, ok := byPath[req]; !ok {
 			t.Errorf("missing required agy file %q", req)
 		}

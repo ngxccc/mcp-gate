@@ -75,7 +75,10 @@ func DefaultDestDir(target string, global bool, projectDir, userHome string) (st
 		}
 		switch t {
 		case TargetAgy:
-			return filepath.Join(userHome, ".config", "antigravity", "plugins", "mcp-gate"), nil
+			if gemHome := strings.TrimSpace(os.Getenv("GEMINI_HOME")); gemHome != "" {
+				return filepath.Join(gemHome, "config", "plugins", "mcp-gate"), nil
+			}
+			return filepath.Join(userHome, ".gemini", "config", "plugins", "mcp-gate"), nil
 		case TargetOMP:
 			return filepath.Join(userHome, ".config", "omp", "mcp-gate"), nil
 		}
@@ -93,7 +96,7 @@ func DefaultDestDir(target string, global bool, projectDir, userHome string) (st
 	}
 	switch t {
 	case TargetAgy:
-		return filepath.Join(absBase, ".antigravity", "plugins", "mcp-gate"), nil
+		return filepath.Join(absBase, ".agents", "plugins", "mcp-gate"), nil
 	case TargetOMP:
 		return filepath.Join(absBase, ".omp", "mcp-gate"), nil
 	}

@@ -20,8 +20,8 @@ Targets:
   omp                       OMP stdio MCP config and routing rules (mcp.json, AGENTS.md)
 
 Options:
-  --global                  Install to user global config dir (default)
-  --project <dir>           Install into <dir>/.antigravity/plugins/mcp-gate or <dir>/.omp/mcp-gate
+  --global                  Install to user global config dir (~/.gemini/config/plugins/mcp-gate for agy)
+  --project <dir>           Install into <dir>/.agents/plugins/mcp-gate or <dir>/.omp/mcp-gate
   --dest <dir>              Install into an explicit destination directory
   --profile <fast|full>     MCP tool profile in generated config (default: fast)
   --binary <path>           Binary name or absolute path to embed (default: mcp-gate)

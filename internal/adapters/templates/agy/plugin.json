@@ -1,11 +1,23 @@
 {
   "name": "mcp-gate",
+  "displayName": "mcp-gate",
   "version": "{{VERSION}}",
   "description": "Fast Go MCP & direct CLI toolkit for batched search, symbol outlines, multi-file edits, and parallel checks.",
+  "logo": "assets/logo.svg",
   "author": {
-    "name": "ngxccc"
+    "name": "ngxccc",
+    "url": "https://github.com/ngxccc"
   },
-  "mcpServers": "./mcp_config.json",
-  "hooks": "./hooks.json",
-  "rules": "./rules"
+  "homepage": "https://github.com/ngxccc/mcp-gate",
+  "repository": "https://github.com/ngxccc/mcp-gate",
+  "license": "MIT",
+  "keywords": [
+    "performance",
+    "latency",
+    "batch",
+    "search",
+    "edit",
+    "mcp",
+    "go"
+  ]
 }
