@@ -569,6 +569,7 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 	type stagedWrite struct {
 		abs     string
 		rel     string
+		perm    os.FileMode
 		before  string
 		existed bool
 		content []byte
@@ -602,9 +603,9 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 			return "", err
 		}
 		if e.Create != nil {
-			existed := false
+			targetAbs, perm, existed := resolveWriteTarget(abs)
 			before := ""
-			if _, statErr := os.Stat(abs); statErr == nil {
+			if existed {
 				if !e.Overwrite {
 					err := errors.New("file already exists (set overwrite: true to replace)")
 					if a.BestEffort {
@@ -613,14 +614,14 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 					}
 					return "", err
 				}
-				existed = true
-				if prev, rerr := readTextFile(abs); rerr == nil {
+				if prev, rerr := readTextFile(targetAbs); rerr == nil {
 					before = prev
 				}
 			}
 			staged = append(staged, stagedWrite{
-				abs:     abs,
+				abs:     targetAbs,
 				rel:     rel,
+				perm:    perm,
 				before:  before,
 				existed: existed,
 				content: []byte(*e.Create),
@@ -636,7 +637,8 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 			}
 			return "", err
 		}
-		orig, err := readTextFile(abs)
+		targetAbs, perm, _ := resolveWriteTarget(abs)
+		orig, err := readTextFile(targetAbs)
 		if err != nil {
 			if a.BestEffort {
 				failures = append(failures, fmt.Sprintf("FAIL %s: %v", rel, err))
@@ -653,8 +655,9 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 			return "", fmt.Errorf("%s: %w", rel, err)
 		}
 		staged = append(staged, stagedWrite{
-			abs:     abs,
+			abs:     targetAbs,
 			rel:     rel,
+			perm:    perm,
 			before:  orig,
 			existed: true,
 			content: []byte(updated),
@@ -673,7 +676,7 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 		}
 	} else {
 		for _, s := range staged {
-			if err := config.WriteFileAtomic(s.abs, s.content, 0o644); err != nil {
+			if err := config.WriteFileAtomic(s.abs, s.content, s.perm); err != nil {
 				failures = append(failures, fmt.Sprintf("FAIL %s: %v", s.rel, err))
 				if !a.BestEffort {
 					return strings.Join(append(report, failures...), "\n"), err
@@ -707,154 +710,10 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 	return strings.Join(report, "\n"), nil
 }
 
-func applyHunks(content string, hunks []editHunk) (string, error) {
-	cur := content
-	for i, h := range hunks {
-		if h.Target == "" {
-			return "", fmt.Errorf("hunk %d: target is empty", i+1)
-		}
-		if h.StartLine > 0 || h.EndLine > 0 {
-			lines := strings.Split(cur, "\n")
-			s := h.StartLine
-			if s <= 0 {
-				s = 1
-			}
-			e := h.EndLine
-			if e <= 0 || e > len(lines) {
-				e = len(lines)
-			}
-			if s > len(lines) || e < s {
-				return "", fmt.Errorf("hunk %d: invalid line range %d-%d (file has %d lines)", i+1, s, e, len(lines))
-			}
-			prefix := ""
-			if s > 1 {
-				prefix = strings.Join(lines[:s-1], "\n") + "\n"
-			}
-			window := strings.Join(lines[s-1:e], "\n")
-			suffix := ""
-			if e < len(lines) {
-				suffix = "\n" + strings.Join(lines[e:], "\n")
-			}
-			replaced, err := replaceOneOrAll(window, h.Target, h.Replacement, h.ReplaceAll, i+1)
-			if err != nil {
-				// Auto-recover if target is unique in full file (drift tolerance).
-				if !h.ReplaceAll && strings.Count(cur, h.Target) == 1 {
-					cur = strings.Replace(cur, h.Target, h.Replacement, 1)
-					continue
-				}
-				return "", err
-			}
-			cur = prefix + replaced + suffix
-		} else {
-			replaced, err := replaceOneOrAll(cur, h.Target, h.Replacement, h.ReplaceAll, i+1)
-			if err != nil {
-				return "", err
-			}
-			cur = replaced
-		}
-	}
-	return cur, nil
-}
-
-func replaceOneOrAll(haystack, target, replacement string, all bool, idx int) (string, error) {
-	count := strings.Count(haystack, target)
-	if count == 0 {
-		return "", fmt.Errorf("hunk %d: target not found", idx)
-	}
-	if !all && count > 1 {
-		return "", fmt.Errorf("hunk %d: target matched %d times (add startLine/endLine or replaceAll: true)", idx, count)
-	}
-	if all {
-		return strings.ReplaceAll(haystack, target, replacement), nil
-	}
-	return strings.Replace(haystack, target, replacement, 1), nil
-}
-
 func ensureParentDir(abs string) error {
 	return os.MkdirAll(filepath.Dir(abs), 0o755)
 }
 
 func buildCompactDiff(rel, before, after string, existed bool, ctxLines int) string {
-	if !existed {
-		lines := strings.Split(after, "\n")
-		limit := len(lines)
-		if limit > 20 {
-			limit = 20
-		}
-		var b strings.Builder
-		fmt.Fprintf(&b, "--- /dev/null\n+++ %s\n@@ -0,0 +1,%d @@\n", rel, len(lines))
-		for i := 0; i < limit; i++ {
-			b.WriteByte('+')
-			b.WriteString(lines[i])
-			b.WriteByte('\n')
-		}
-		if len(lines) > limit {
-			fmt.Fprintf(&b, "... (+%d more lines)\n", len(lines)-limit)
-		}
-		return strings.TrimSuffix(b.String(), "\n")
-	}
-	if before == after {
-		return "(no content change)"
-	}
-	oldLines := strings.Split(before, "\n")
-	newLines := strings.Split(after, "\n")
-	// Trim common prefix and suffix for compact single-block or focused diff output.
-	prefix := 0
-	for prefix < len(oldLines) && prefix < len(newLines) && oldLines[prefix] == newLines[prefix] {
-		prefix++
-	}
-	oldEnd := len(oldLines)
-	newEnd := len(newLines)
-	for oldEnd > prefix && newEnd > prefix && oldLines[oldEnd-1] == newLines[newEnd-1] {
-		oldEnd--
-		newEnd--
-	}
-	start := prefix - ctxLines
-	if start < 0 {
-		start = 0
-	}
-	oStop := oldEnd + ctxLines
-	if oStop > len(oldLines) {
-		oStop = len(oldLines)
-	}
-	nStop := newEnd + ctxLines
-	if nStop > len(newLines) {
-		nStop = len(newLines)
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "--- %s\n+++ %s\n@@ -%d,%d +%d,%d @@\n", rel, rel, start+1, oStop-start, start+1, nStop-start)
-	for i := start; i < prefix; i++ {
-		b.WriteByte(' ')
-		b.WriteString(oldLines[i])
-		b.WriteByte('\n')
-	}
-	maxEmit := 40
-	emitted := 0
-	for i := prefix; i < oldEnd; i++ {
-		if emitted >= maxEmit {
-			fmt.Fprintf(&b, "... (-%d more removed lines)\n", oldEnd-i)
-			break
-		}
-		b.WriteByte('-')
-		b.WriteString(oldLines[i])
-		b.WriteByte('\n')
-		emitted++
-	}
-	emitted = 0
-	for i := prefix; i < newEnd; i++ {
-		if emitted >= maxEmit {
-			fmt.Fprintf(&b, "... (+%d more added lines)\n", newEnd-i)
-			break
-		}
-		b.WriteByte('+')
-		b.WriteString(newLines[i])
-		b.WriteByte('\n')
-		emitted++
-	}
-	for i := oldEnd; i < oStop; i++ {
-		b.WriteByte(' ')
-		b.WriteString(oldLines[i])
-		b.WriteByte('\n')
-	}
-	return strings.TrimSuffix(b.String(), "\n")
+	return buildMultiHunkDiff(rel, before, after, existed, ctxLines)
 }
