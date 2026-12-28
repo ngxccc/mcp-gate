@@ -15,8 +15,8 @@
       "totalRespBytes": 15819,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 82,
-      "p95Us": 5097
+      "p50Us": 66,
+      "p95Us": 5873
     },
     {
       "id": "S1_explore_batched",
@@ -28,8 +28,8 @@
       "totalRespBytes": 10690,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 273,
-      "p95Us": 6358
+      "p50Us": 248,
+      "p95Us": 10680
     },
     {
       "id": "S1_explore_symbol",
@@ -41,8 +41,8 @@
       "totalRespBytes": 2755,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 348,
-      "p95Us": 735
+      "p50Us": 444,
+      "p95Us": 715
     },
     {
       "id": "S2_refactor_naive",
@@ -54,8 +54,8 @@
       "totalRespBytes": 190,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 128,
-      "p95Us": 207
+      "p50Us": 206,
+      "p95Us": 285
     },
     {
       "id": "S2_refactor_batched",
@@ -67,8 +67,8 @@
       "totalRespBytes": 1134,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 404,
-      "p95Us": 560
+      "p50Us": 511,
+      "p95Us": 850
     },
     {
       "id": "S2_edit_mismatch",
@@ -80,8 +80,8 @@
       "totalRespBytes": 32,
       "truncationRate": 0,
       "errorRate": 0.5,
-      "p50Us": 102,
-      "p95Us": 150
+      "p50Us": 161,
+      "p95Us": 242
     },
     {
       "id": "S3_large_payload",
@@ -90,11 +90,11 @@
       "logicalOps": 3,
       "callsPer10Ops": 10,
       "totalReqBytes": 142,
-      "totalRespBytes": 21858,
+      "totalRespBytes": 21872,
       "truncationRate": 0.6667,
       "errorRate": 0,
-      "p50Us": 357,
-      "p95Us": 2946
+      "p50Us": 650,
+      "p95Us": 5326
     },
     {
       "id": "S4_checks_compact",
@@ -106,8 +106,8 @@
       "totalRespBytes": 43,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 159791,
-      "p95Us": 171308
+      "p50Us": 214084,
+      "p95Us": 218953
     },
     {
       "id": "S4_checks_full",
@@ -119,23 +119,19 @@
       "totalRespBytes": 157,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 164148,
-      "p95Us": 174017
+      "p50Us": 221229,
+      "p95Us": 226339
     }
   ],
   "protocol": {
-    "toolsCount": 23,
-    "toolsListBytes": 11710,
+    "toolsCount": 22,
+    "toolsListBytes": 10761,
     "sampleCallWireBytes": 710,
     "sampleCallBodyBytes": 591,
     "perToolSchemaBytes": [
       {
-        "name": "git_split_commit",
-        "bytes": 1002
-      },
-      {
         "name": "git_commit",
-        "bytes": 972
+        "bytes": 1026
       },
       {
         "name": "batch_search",
