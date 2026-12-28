@@ -1,4 +1,4 @@
-# Code Review Standards & Deterministic Guardrails
+# Code Review Standards and Deterministic Guardrails
 
 ## Rule → Enforcer Matrix
 
@@ -6,10 +6,10 @@ Reviewers MUST skip items already enforced by tooling and focus on architecture,
 
 | Rule | Enforcer | Command / Trigger |
 | :--- | :--- | :--- |
-| Go formatting & import ordering (`gofmt -s`, `gofumpt`, `goimports`) | `golangci-lint fmt` | `make fmt-check` + CI |
+| Go formatting and import ordering (`gofmt -s`, `gofumpt`, `goimports`) | `golangci-lint fmt` | `make fmt-check` + CI |
 | Static analysis, `%w` wrapping, `errors.As`, `bodyclose`, `gosec`, `ineffassign`, `revive`, `prealloc` | `golangci-lint run` (`.golangci.yml`) | `make lint` + CI |
 | Go compiler vet checks | `go vet` | `make vet` + CI |
-| Data races & unit/E2E correctness | `go test -race -count=1 ./...` | `make test` + CI |
+| Data races and unit/E2E correctness | `go test -race -count=1 ./...` | `make test` + CI |
 | Wire schema size budgets (`full <= 12,000 B`, `fast <= 6 KB`) | `TestSchemaSizeBudget`, `TestBaselineScenariosDeterministic` | `make test` + CI |
 | Antigravity plugin manifest/hooks strict schema | `agy plugin validate --strict` | Local after adapter changes |
 | Cross-platform static binary builds (Linux/Windows amd64) | `make build-linux-amd64`, `make build-windows-amd64` | CI + PR artifact upload |
@@ -18,7 +18,7 @@ Reviewers MUST skip items already enforced by tooling and focus on architecture,
 
 Skip mechanical review of:
 - `docs/benchmarks/baseline.json` (verify via `docs/benchmarks/baseline.md` deltas)
-- Generated icon binaries (`internal/dashboard/icon.png`, `favicon.ico` — verify via `gen_icons.go` & `icon.svg`)
+- Generated icon binaries (`internal/dashboard/icon.png`, `favicon.ico` — verify via `gen_icons.go` and `icon.svg`)
 
 ## Layer Map
 

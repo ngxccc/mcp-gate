@@ -16,7 +16,7 @@ body:
   - type: textarea
     id: context
     attributes:
-      label: Reproduction & Environment
+      label: Reproduction and Environment
       value: |
         ### Observed Behavior
 
@@ -26,7 +26,7 @@ body:
 
         ### Environment
         - Surface: HTTP/SSE (Gemini Web) / stdio (`agy` / `omp`) / `mcp-gate cli`
-        - OS & Go version:
+        - OS and Go version:
         - Commit / binary version:
     validations:
       required: true

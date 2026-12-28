@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   verify-and-build:
-    name: Lint, Test & Build Binaries
+    name: Lint, Test, and Build Binaries
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -27,18 +27,14 @@ jobs:
           go-version: stable
           cache: true
 
-      - name: Install golangci-lint v2
+      - name: Lint
         uses: golangci/golangci-lint-action@v7
         with:
           version: latest
           skip-cache: false
-          args: --version
 
       - name: Format Check
         run: make fmt-check
-
-      - name: Lint
-        run: make lint
 
       - name: Vet
         run: go vet ./...

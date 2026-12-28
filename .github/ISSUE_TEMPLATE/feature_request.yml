@@ -13,7 +13,7 @@ body:
   - type: textarea
     id: context
     attributes:
-      label: Context & Schema Budget Impact
+      label: Context and Schema Budget Impact
       description: "Motivation and whether this affects full (12 KB) or fast (6 KB) wire schema budgets."
     validations:
       required: true
