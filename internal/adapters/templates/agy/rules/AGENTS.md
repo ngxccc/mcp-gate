@@ -13,6 +13,7 @@ Batch multi-file reads, searches, edits, and checks into ONE `mcp-gate_gate` cal
 | `>=2` searches (or `symbol`, `related`, read-only `git`) | `mcp_mcp-gate_gate_batch_search` (pack ALL same-turn queries into 1 call) |
 | `>=2` hunks in one file, `>=2` files, OR any edit + `verify` | `mcp_mcp-gate_gate_apply_edits` (never split into serial `edit_file` calls) |
 | `>=2` independent non-interactive checks (`cargo`, `go`, `bun`, `tsc`, `pytest`, `gh`) OR noisy logs | `mcp_mcp-gate_gate_run_checks` (`outputMode: "compact"`, parallel) |
+| Inspecting diff/status before commit OR creating Conventional Commits (single or multi-commit split) | `mcp_mcp-gate_gate_git_commit_context` -> `mcp_mcp-gate_gate_git_commit` (`git push` / `gh pr` stay in shell) |
 
 ## Rules
 1. **Direct eager calls, `cwd` & `toolSummary`**: Call `mcp_mcp-gate_gate_*` directly when eager (or `call_mcp_tool` with `ServerName: "mcp-gate_gate"` when lazy). **Always pass explicit `"cwd": "<project-root>"`** so tools target the active project (not the plugin directory), and pass a concise plain `toolSummary` under eager loading. Never fire parallel calls to the same `mcp-gate_gate` tool in one turn—pack them into one batched call.
@@ -32,3 +33,5 @@ Batch multi-file reads, searches, edits, and checks into ONE `mcp-gate_gate` cal
 - `quick_outline`: `{"cwd":"/abs/project","paths":["a.go"],"mode?":"full|skeleton","maxChars?":8800}`
 - `apply_edits`: `{"cwd":"/abs/project","edits":[{"path":"a.go","hunks":[{"target":"...","replacement":"...","startLine?":1,"endLine?":20}],"create?":"...","overwrite?":false}],"dryRun?":false,"bestEffort?":false,"diff?":true,"verify?":"..."}`
 - `run_checks`: `{"cwd":"/abs/project","commands":[{"name":"test","command":"go test ./...","timeoutSec?":45}],"concurrency?":4,"outputMode?":"compact|full","maxChars?":8800}`
+- `git_commit_context`: `{"cwd":"/abs/project","includeHunks?":true,"recentCount?":10}`
+- `git_commit`: `{"cwd":"/abs/project","type":"feat|fix|...","scope?":"...","summary":"...","files?":["a.go"],"hunks?":[{"path":"a.go","indices":[1,2]}],"commits?":[...],"dryRun?":false}`
