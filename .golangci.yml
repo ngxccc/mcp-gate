@@ -1,0 +1,128 @@
+version: "2"
+
+run:
+  timeout: 3m
+  tests: true
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - copyloopvar
+    - errorlint
+    - gocritic
+    - gosec
+    - misspell
+    - nilerr
+    - nilnesserr
+    - noctx
+    - nolintlint
+    - prealloc
+    - revive
+    - unconvert
+    - unparam
+    - whitespace
+  settings:
+    errcheck:
+      check-type-assertions: false
+      check-blank: false
+    govet:
+      enable-all: false
+    gosec:
+      excludes:
+        - G104 # Audit errors unhandled (covered by errcheck where applicable)
+        - G204 # Subprocess launched with variable (core purpose of shell/git/gh/rg tools)
+        - G301 # Directory permissions 0750
+        - G302 # File permissions 0600
+        - G304 # File path provided as taint input (jailed via security.ResolveInProject)
+        - G306 # WriteFile permissions 0644
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: dot-imports
+        - name: error-return
+        - name: error-strings
+        - name: error-naming
+        - name: exported
+          disabled: true
+        - name: indent-error-flow
+        - name: range
+        - name: receiver-naming
+        - name: superfluous-else
+        - name: unreachable-code
+        - name: unused-parameter
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - style
+        - performance
+      disabled-checks:
+        - hugeParam
+        - rangeValCopy
+        - sprintfQuotedString
+        - singleCaseSwitch
+        - builtinShadow
+        - paramTypeCombine
+        - equalFold
+        - boolExprSimplify
+        - badRegexp
+        - importShadow
+        - appendCombine
+        - octalLiteral
+        - unnecessaryBlock
+        - elseif
+        - dupBranchBody
+        - ptrToRefParam
+        - yodaStyleExpr
+        - unnamedResult
+        - regexpSimplify
+  exclusions:
+    generated: lax
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          - gosec
+          - noctx
+          - unparam
+          - bodyclose
+      - path: internal/bench/
+        linters:
+          - noctx
+      - text: "filepathJoin:"
+        linters:
+          - gocritic
+      - text: "G702:|G705:"
+        linters:
+          - gosec
+      - linters:
+          - nilerr
+        text: "error is not nil .* but it returns nil"
+      - linters:
+          - gocritic
+        text: "ifElseChain:|httpNoBody:"
+      - linters:
+          - revive
+        text: "unused-parameter:"
+      - linters:
+          - staticcheck
+        text: "QF1003:|ST1005:|SA4004:"
+      - linters:
+          - unparam
+        text: "newSlidingWindow|request|buildCommand|handleRPC"
+      - linters:
+          - noctx
+        text: "os/exec\\.Command must not be called|net\\.Listen must not be called"
+
+formatters:
+  enable:
+    - gofmt
+    - gofumpt
+    - goimports
+  settings:
+    gofmt:
+      simplify: true
+    gofumpt:
+      extra-rules: false

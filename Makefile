@@ -2,7 +2,7 @@ BINARY := bin/mcp-gate
 VERSION ?= 0.1.0
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build build-static build-linux-amd64 build-windows-amd64 test vet bench bench-baseline clean
+.PHONY: build build-static build-linux-amd64 build-windows-amd64 test vet lint fmt fmt-check bench bench-baseline clean
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/mcp-gate
@@ -21,6 +21,15 @@ test:
 
 vet:
 	go vet ./...
+
+lint:
+	golangci-lint run ./...
+
+fmt:
+	golangci-lint fmt ./...
+
+fmt-check:
+	@diff=$$(golangci-lint fmt --diff ./...); if [ -n "$$diff" ]; then echo "$$diff"; exit 1; fi
 
 bench:
 	go test -bench=. -benchmem ./internal/bench/...
