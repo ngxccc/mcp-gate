@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"mcp-gate/internal/config"
+	"mcp-gate/internal/tools"
 )
 
 const maxLogRotateBytes = 5 * 1024 * 1024
@@ -153,6 +154,9 @@ func cmdStatus(cfg *config.State, args []string) int {
 		for _, ws := range snap.Workspaces {
 			fmt.Printf("  - %s: %s\n", ws.Name, ws.Path)
 		}
+	}
+	if tip := tools.FormatMissingOptionalToolsTip(); tip != "" {
+		fmt.Printf("Tip:        %s\n", tip)
 	}
 	if !alive {
 		return 1

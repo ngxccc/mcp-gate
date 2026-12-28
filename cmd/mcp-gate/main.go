@@ -227,6 +227,9 @@ func main() {
 	} else {
 		fmt.Println("Shell:     OFF (default; toggle in dashboard)")
 	}
+	if tip := tools.FormatMissingOptionalToolsTip(); tip != "" {
+		fmt.Printf("Tip:       %s\n", tip)
+	}
 	fmt.Println("Press Ctrl+C to stop.")
 
 	go func() {
