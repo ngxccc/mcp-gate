@@ -63,6 +63,37 @@ func TestApplyEditsAndReadSlices(t *testing.T) {
 	}
 }
 
+func TestReadSlicesBarePath(t *testing.T) {
+	reg, _, proj := newTestRegistry(t)
+	_ = os.WriteFile(filepath.Join(proj, "short.go"), []byte("package p\nvar A = 1\nvar B = 2\n"), 0o644)
+	var longBuf strings.Builder
+	for i := 1; i <= 260; i++ {
+		if i > 1 {
+			longBuf.WriteByte('\n')
+		}
+		longBuf.WriteString("line ")
+		longBuf.WriteString(strings.Repeat("x", 4))
+	}
+	_ = os.WriteFile(filepath.Join(proj, "long.go"), []byte(longBuf.String()), 0o644)
+
+	out, err := reg.Call(context.Background(), "read_slices", json.RawMessage(`{"lineRanges":["short.go","long.go","short.go:"],"maxChars":20000}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "### short.go:1-4 (of 4)") && !strings.Contains(out, "### short.go:1-3 (of 3)") {
+		t.Fatalf("expected short.go full slice header, got:\n%s", out)
+	}
+	if !strings.Contains(out, "### long.go:1-200 (of 260)") {
+		t.Fatalf("expected long.go capped at 200 of 260, got:\n%s", out)
+	}
+	if strings.Contains(out, " 201 |") {
+		t.Fatalf("did not expect line 201 in bare path slice:\n%s", out)
+	}
+	if !strings.Contains(out, "### Slice: short.go:\n[error]") {
+		t.Fatalf("expected error for trailing colon spec, got:\n%s", out)
+	}
+}
+
 func TestBatchSearchGlobAndFuzzy(t *testing.T) {
 	reg, _, proj := newTestRegistry(t)
 	_ = os.WriteFile(filepath.Join(proj, "alpha.go"), []byte("package p\nconst Needle = 42\n"), 0o644)

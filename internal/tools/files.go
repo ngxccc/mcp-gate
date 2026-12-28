@@ -64,11 +64,19 @@ func formatLines(text string, startLine, endLine int) (string, int, int, int) {
 	return strings.TrimSuffix(b.String(), "\n"), startLine, endLine, total
 }
 
+const defaultBareSliceMaxLines = 200
+
 func parseLineRangeSpec(spec string) (string, [][2]int, error) {
 	spec = strings.TrimSpace(spec)
+	if spec == "" {
+		return "", nil, fmt.Errorf("invalid lineRange %q (expected path, path:start-end,s2-e2, or path::Sym1,Sym2)", spec)
+	}
 	idx := strings.LastIndexByte(spec, ':')
-	if idx <= 0 || idx == len(spec)-1 {
-		return "", nil, fmt.Errorf("invalid lineRange %q (expected path:start-end,s2-e2)", spec)
+	if idx < 0 {
+		return spec, [][2]int{{1, defaultBareSliceMaxLines}}, nil
+	}
+	if idx == 0 || idx == len(spec)-1 {
+		return "", nil, fmt.Errorf("invalid lineRange %q (expected path, path:start-end,s2-e2, or path::Sym1,Sym2)", spec)
 	}
 	p := spec[:idx]
 	rest := spec[idx+1:]
@@ -172,7 +180,7 @@ func (r *Registry) fileTools() []ToolDef {
 				"type": "object",
 				"properties": map[string]any{
 					"outlines":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-					"lineRanges": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "path:start-end or path::Sym1,Sym2"},
+					"lineRanges": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "path (1-200), path:start-end, or path::Sym1,Sym2"},
 					"slices": map[string]any{
 						"type": "array",
 						"items": map[string]any{
