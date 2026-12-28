@@ -33,11 +33,14 @@ type Workspace struct {
 // DefaultAllowedCommands lists practical dev/inspection executables allowed
 // when shell is enabled in allowlist mode (no /bin/sh -c).
 var DefaultAllowedCommands = []string{
-	"go", "node", "npm", "npx", "pnpm", "bun",
-	"git", "rg", "fd", "rustc", "cargo",
-	"python3", "pytest", "make",
-	"ls", "which", "whereis", "echo", "pwd",
-	"head", "tail", "wc", "stat", "file", "uname", "whoami", "id",
+	"go", "gofmt", "golangci-lint",
+	"node", "npm", "npx", "pnpm", "bun", "tsc", "eslint", "prettier", "biome",
+	"git", "gh", "rg", "fd", "ast-grep",
+	"rustc", "cargo",
+	"python3", "pytest", "ruff", "mypy",
+	"make",
+	"ls", "tree", "which", "whereis", "echo", "pwd",
+	"head", "tail", "wc", "stat", "file", "diff", "jq", "uname", "whoami", "id",
 }
 
 // Persistent holds user preferences saved in ~/.config/mcp-gate/config.json.
