@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -115,6 +117,7 @@ type Registry struct {
 	tools        []ToolDef
 	byKey        map[string]ToolDef
 	allowedTools map[string]bool
+	allowAnyCwd  bool
 
 	mu             sync.Mutex
 	totalCalls     int64
@@ -130,6 +133,12 @@ type Registry struct {
 
 	lsp       *LSPManager
 	telemetry atomic.Pointer[TelemetryLogger]
+}
+
+// SetAllowAnyCwd enables dynamic per-call directory resolution via `cwd`
+// (or an absolute `workspace` path) for trusted local stdio/CLI hosts like agy/omp.
+func (r *Registry) SetAllowAnyCwd(enabled bool) {
+	r.allowAnyCwd = enabled
 }
 
 // SetTelemetryLogger attaches an optional async JSONL telemetry logger to the registry.
@@ -271,7 +280,11 @@ func (r *Registry) List() []ToolMeta {
 		}
 		schema := t.InputSchema
 		if !t.NoWorkspace {
-			schema = withWorkspaceSchema(t.InputSchema, wsDesc, multiWS)
+			if r.allowAnyCwd {
+				schema = withCwdSchema(t.InputSchema)
+			} else {
+				schema = withWorkspaceSchema(t.InputSchema, wsDesc, multiWS)
+			}
 		}
 		out = append(out, ToolMeta{
 			Name:        t.Name,
@@ -324,6 +337,25 @@ func withWorkspaceSchema(base map[string]any, desc string, required bool) map[st
 	return schema
 }
 
+func withCwdSchema(base map[string]any) map[string]any {
+	schema := maps.Clone(base)
+	if schema == nil {
+		schema = map[string]any{"type": "object"}
+	}
+	var props map[string]any
+	if existing, ok := schema["properties"].(map[string]any); ok {
+		props = maps.Clone(existing)
+	} else {
+		props = make(map[string]any)
+	}
+	props["cwd"] = map[string]any{
+		"type":        "string",
+		"description": "Project directory path",
+	}
+	schema["properties"] = props
+	return schema
+}
+
 func (r *Registry) workspaceOf(ctx context.Context) (config.Workspace, error) {
 	if ws, ok := WorkspaceFromContext(ctx); ok {
 		return ws, nil
@@ -331,17 +363,48 @@ func (r *Registry) workspaceOf(ctx context.Context) (config.Workspace, error) {
 	return r.cfg.ResolveWorkspace("")
 }
 
-func extractWorkspaceArg(raw json.RawMessage) string {
+func extractWorkspaceAndCwdArgs(raw json.RawMessage) (string, string) {
 	if len(raw) == 0 {
-		return ""
+		return "", ""
 	}
 	var holder struct {
 		Workspace string `json:"workspace"`
+		Cwd       string `json:"cwd"`
 	}
 	if err := json.Unmarshal(raw, &holder); err != nil {
-		return ""
+		return "", ""
 	}
-	return strings.TrimSpace(holder.Workspace)
+	return strings.TrimSpace(holder.Workspace), strings.TrimSpace(holder.Cwd)
+}
+
+func (r *Registry) resolveCallWorkspace(reqWS, reqCwd string) (config.Workspace, error) {
+	if r.allowAnyCwd {
+		dir := reqCwd
+		if dir == "" && reqWS != "" && (filepath.IsAbs(reqWS) || strings.HasPrefix(reqWS, "~") || strings.ContainsAny(reqWS, `/\`) || reqWS == ".") {
+			dir = reqWS
+		}
+		if dir != "" {
+			if dir == "~" || strings.HasPrefix(dir, "~/") {
+				if home, err := os.UserHomeDir(); err == nil {
+					if dir == "~" {
+						dir = home
+					} else {
+						dir = filepath.Join(home, dir[2:])
+					}
+				}
+			}
+			abs, err := filepath.Abs(dir)
+			if err != nil {
+				return config.Workspace{}, fmt.Errorf("invalid cwd %q: %w", dir, err)
+			}
+			info, err := os.Stat(abs)
+			if err != nil || !info.IsDir() {
+				return config.Workspace{}, fmt.Errorf("cwd directory not found: %s", abs)
+			}
+			return config.Workspace{Name: filepath.Base(abs), Path: abs}, nil
+		}
+	}
+	return r.cfg.ResolveWorkspace(reqWS)
 }
 
 func (r *Registry) Count() int {
@@ -361,7 +424,7 @@ func (r *Registry) Call(ctx context.Context, name string, rawArgs json.RawMessag
 		rawArgs = json.RawMessage(`{}`)
 	}
 	reqBytes := len(rawArgs)
-	reqWS := extractWorkspaceArg(rawArgs)
+	reqWS, reqCwd := extractWorkspaceAndCwdArgs(rawArgs)
 
 	tool, ok := r.byKey[name]
 	if !ok {
@@ -398,7 +461,7 @@ func (r *Registry) Call(ctx context.Context, name string, rawArgs json.RawMessag
 
 	wsName := ""
 	if !tool.NoWorkspace {
-		ws, err := r.cfg.ResolveWorkspace(reqWS)
+		ws, err := r.resolveCallWorkspace(reqWS, reqCwd)
 		if err != nil {
 			r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
 			return "", err

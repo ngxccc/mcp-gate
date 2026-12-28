@@ -232,6 +232,19 @@ describe('authenticate', () => {
 			t.Fatalf("unexpected snapshot hook payload: %s", string(out))
 		}
 
+		// Stdin JSON cwd (as passed by Antigravity SessionStart hook when process cwd is plugin dir).
+		pluginDir := t.TempDir()
+		cmdStdin := exec.Command(bin, "snapshot", "--format", "agy-hook")
+		cmdStdin.Dir = pluginDir
+		cmdStdin.Stdin = strings.NewReader(`{"cwd":"` + filepath.ToSlash(proj) + `"}`)
+		outStdin, err := cmdStdin.CombinedOutput()
+		if err != nil {
+			t.Fatalf("snapshot stdin cwd failed (%v): %s", err, string(outStdin))
+		}
+		if !strings.Contains(string(outStdin), filepath.Base(proj)) || !strings.Contains(string(outStdin), "src/") {
+			t.Fatalf("expected snapshot from stdin cwd (%s), got: %s", proj, string(outStdin))
+		}
+
 		// Fail-open on nonexistent dir in agy-hook mode.
 		cmdFail := exec.Command(bin, "snapshot", "--project", filepath.Join(proj, "does-not-exist"), "--format", "agy-hook")
 		outFail, err := cmdFail.CombinedOutput()

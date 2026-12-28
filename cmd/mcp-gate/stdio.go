@@ -30,6 +30,7 @@ Options:
                             Project directory to expose (repeatable; default: current directory)
   --shell                   Enable shell tools (e.g. run_checks) in allowlist mode
   --raw-shell               Enable /bin/sh -c for this stdio session (implies --shell)
+  --allow-any-cwd           Accept per-call cwd/directory paths dynamically (for local plugins like agy/omp)
   --lsp                     Enable Tier 2 stdio LSP diagnostics for this session
   --read-only               Block all file writes and git commits
   --skills-dir <path>       Additional read-only skills directory (repeatable)
@@ -48,6 +49,7 @@ func runStdioSubcommand(args []string, stdin io.Reader, stdout, stderr io.Writer
 		skillsDirs    []string
 		enableShell   bool
 		allowRawShell bool
+		allowAnyCwd   bool
 		enableLSP     bool
 		readOnly      bool
 		telemetryFile string
@@ -110,6 +112,8 @@ func runStdioSubcommand(args []string, stdin io.Reader, stdout, stderr io.Writer
 		case arg == "--raw-shell":
 			enableShell = true
 			allowRawShell = true
+		case arg == "--allow-any-cwd":
+			allowAnyCwd = true
 		case arg == "--lsp":
 			enableLSP = true
 		case arg == "--read-only":
@@ -188,6 +192,9 @@ func runStdioSubcommand(args []string, stdin io.Reader, stdout, stderr io.Writer
 	}
 
 	reg := tools.NewRegistry(cfg)
+	if allowAnyCwd {
+		reg.SetAllowAnyCwd(true)
+	}
 	if err := reg.SetToolFilter(profile, explicitTools); err != nil {
 		fmt.Fprintf(stderr, "Error: %v\n", err)
 		return 2

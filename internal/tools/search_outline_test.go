@@ -254,3 +254,32 @@ func TestSchemaSizeBudget(t *testing.T) {
 		})
 	}
 }
+
+func TestAllowAnyCwdDynamicResolution(t *testing.T) {
+	reg, _ := newSearchTestRegistry(t)
+	otherDir := t.TempDir()
+	writeTestFile(t, otherDir, "hello.go", "package hi\n\nfunc DynamicCwdFunc() {}\n")
+
+	// Without AllowAnyCwd, unregistered absolute path must fail (Gemini Web jail preserved).
+	if _, err := reg.Call(context.Background(), "batch_search", json.RawMessage(`{"workspace":"`+filepath.ToSlash(otherDir)+`","queries":[{"type":"symbol","pattern":"DynamicCwdFunc"}]}`)); err == nil {
+		t.Fatalf("expected error when allowAnyCwd is false")
+	}
+
+	// With AllowAnyCwd enabled, both `cwd` and absolute `workspace` paths resolve dynamically.
+	reg.SetAllowAnyCwd(true)
+	out, err := reg.Call(context.Background(), "batch_search", json.RawMessage(`{"cwd":"`+filepath.ToSlash(otherDir)+`","queries":[{"type":"symbol","pattern":"DynamicCwdFunc"}]}`))
+	if err != nil {
+		t.Fatalf("batch_search with cwd: %v", err)
+	}
+	if !strings.Contains(out, "hello.go:3") {
+		t.Fatalf("expected hello.go:3 in output, got:\n%s", out)
+	}
+
+	out2, err := reg.Call(context.Background(), "batch_search", json.RawMessage(`{"workspace":"`+filepath.ToSlash(otherDir)+`","queries":[{"type":"symbol","pattern":"DynamicCwdFunc"}]}`))
+	if err != nil {
+		t.Fatalf("batch_search with absolute workspace: %v", err)
+	}
+	if !strings.Contains(out2, "hello.go:3") {
+		t.Fatalf("expected hello.go:3 in output2, got:\n%s", out2)
+	}
+}

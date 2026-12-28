@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
@@ -28,7 +29,7 @@ Options:
 `)
 }
 
-func runSnapshotSubcommand(args []string, stdout, stderr io.Writer) int {
+func runSnapshotSubcommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var (
 		projectDir string
 		format     = snapshot.FormatText
@@ -124,6 +125,27 @@ func runSnapshotSubcommand(args []string, stdout, stderr io.Writer) int {
 	if normFmt != snapshot.FormatText && normFmt != snapshot.FormatAgyHook {
 		fmt.Fprintf(stderr, "Error: unknown format %q (expected text or agy-hook)\n", format)
 		return 2
+	}
+
+	if projectDir == "" && stdin != nil && !isTerminalReader(stdin) {
+		if b, readErr := io.ReadAll(io.LimitReader(stdin, 64*1024)); readErr == nil && len(b) > 0 {
+			var payload struct {
+				Cwd           string `json:"cwd"`
+				WorkspacePath string `json:"workspacePath"`
+				WorkspaceDir  string `json:"workspace_path"`
+				ProjectDir    string `json:"projectDir"`
+				ProjectPath   string `json:"project_dir"`
+				Workspace     string `json:"workspace"`
+			}
+			if json.Unmarshal(b, &payload) == nil {
+				for _, cand := range []string{payload.Cwd, payload.WorkspacePath, payload.WorkspaceDir, payload.ProjectDir, payload.ProjectPath, payload.Workspace} {
+					if s := strings.TrimSpace(cand); s != "" {
+						projectDir = s
+						break
+					}
+				}
+			}
+		}
 	}
 
 	text, err := snapshot.Build(context.Background(), snapshot.Options{
