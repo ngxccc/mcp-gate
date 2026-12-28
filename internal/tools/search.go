@@ -111,7 +111,7 @@ func sortFilesByMtimeDesc(files []string) {
 }
 
 type searchQuery struct {
-	Type          string `json:"type"` // text | regex | glob | fuzzy | git
+	Type          string `json:"type"` // text | regex | glob | fuzzy | symbol | related | git
 	Pattern       string `json:"pattern"`
 	Path          string `json:"path"`
 	Glob          string `json:"glob"`
@@ -127,7 +127,7 @@ func (r *Registry) searchTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "batch_search",
-			Description: "Run parallel text/regex/glob/fuzzy/git searches with fileType, mtime sort, contextLines, and output budget.",
+			Description: "Parallel text/regex/glob/fuzzy/symbol/related/git searches with fileType, mtime sort, and budget.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -136,7 +136,7 @@ func (r *Registry) searchTools() []ToolDef {
 						"items": map[string]any{
 							"type": "object",
 							"properties": map[string]any{
-								"type":          map[string]any{"type": "string", "enum": []string{"text", "regex", "glob", "fuzzy", "git"}},
+								"type":          map[string]any{"type": "string", "enum": []string{"text", "regex", "glob", "fuzzy", "symbol", "related", "git"}},
 								"pattern":       map[string]any{"type": "string"},
 								"path":          map[string]any{"type": "string"},
 								"glob":          map[string]any{"type": "string"},
@@ -244,6 +244,18 @@ func (r *Registry) runOneSearch(ctx context.Context, q searchQuery) (string, err
 			return "", err
 		}
 		return r.runFuzzySearch(ctx, base, q.Pattern, exts, maxRes)
+	case "symbol":
+		base, _, err := r.resolve(ctx, q.Path)
+		if err != nil {
+			return "", err
+		}
+		return r.runSymbolSearch(ctx, base, q, exts, caseSensitive, maxRes)
+	case "related":
+		base, _, err := r.resolve(ctx, q.Path)
+		if err != nil {
+			return "", err
+		}
+		return r.runRelatedSearch(ctx, base, q, exts, maxRes)
 	case "text", "regex":
 		base, _, err := r.resolve(ctx, q.Path)
 		if err != nil {
@@ -254,7 +266,7 @@ func (r *Registry) runOneSearch(ctx context.Context, q searchQuery) (string, err
 		}
 		return r.runGoSearch(ctx, base, q, exts, caseSensitive, maxRes)
 	default:
-		return "", fmt.Errorf("unknown search type %q (expected text, regex, glob, fuzzy, or git)", q.Type)
+		return "", fmt.Errorf("unknown search type %q (expected text, regex, glob, fuzzy, symbol, related, or git)", q.Type)
 	}
 }
 
@@ -280,6 +292,10 @@ func (r *Registry) runRipgrep(ctx context.Context, rgPath, base string, q search
 	}
 	if q.Glob != "" {
 		args = append(args, "--glob", q.Glob)
+	} else if info, statErr := os.Stat(base); statErr == nil && info.IsDir() {
+		for _, g := range rgNoiseExcludeGlobs {
+			args = append(args, "--glob", g)
+		}
 	}
 	for _, ext := range exts {
 		args = append(args, "--glob", "*"+ext)
@@ -358,9 +374,16 @@ func (r *Registry) runGoSearch(ctx context.Context, base string, q searchQuery, 
 	if q.SortBy == "mtime" {
 		sortFilesByMtimeDesc(files)
 	}
+	baseIsDir := false
+	if info, statErr := os.Stat(base); statErr == nil && info.IsDir() {
+		baseIsDir = true
+	}
 	var hits []string
 	for _, f := range files {
 		rel := security.RelOf(ws.Path, f)
+		if q.Glob == "" && baseIsDir && isNoiseFile(rel) {
+			continue
+		}
 		if !matchesFileType(rel, exts) {
 			continue
 		}
