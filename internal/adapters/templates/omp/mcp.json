@@ -2,7 +2,7 @@
   "mcpServers": {
     "mcp-gate": {
       "command": "{{BINARY_JSON}}",
-      "args": ["stdio", "--profile", "{{PROFILE}}", "--shell"]
+      "args": ["stdio", "--profile", "{{PROFILE}}", "--raw-shell", "--allow-any-cwd"]
     }
   }
 }

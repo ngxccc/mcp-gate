@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "mcp-gate": {
+    "gate": {
       "command": "{{BINARY_JSON}}",
-      "args": ["stdio", "--profile", "{{PROFILE}}", "--shell"],
+      "args": ["stdio", "--profile", "{{PROFILE}}", "--raw-shell", "--allow-any-cwd"],
       "tools": {
         "batch_search": { "eager": true },
         "read_slices": { "eager": true },
