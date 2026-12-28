@@ -75,6 +75,7 @@ type ToolDef struct {
 	Shell       bool
 	OpenWorld   bool
 	NoWorkspace bool
+	Available   func() bool
 	Run         func(ctx context.Context, raw json.RawMessage) (string, error)
 }
 
@@ -164,6 +165,7 @@ func NewRegistry(cfg *config.State) *Registry {
 
 func (r *Registry) registerAll() {
 	r.tools = append(r.tools, r.fileTools()...)
+	r.tools = append(r.tools, r.astTools()...)
 	r.tools = append(r.tools, r.searchTools()...)
 	r.tools = append(r.tools, r.outlineTools()...)
 	r.tools = append(r.tools, r.gitTools()...)
@@ -199,6 +201,9 @@ func (r *Registry) List() []ToolMeta {
 			continue
 		}
 		if t.Write && snap.ReadOnly {
+			continue
+		}
+		if t.Available != nil && !t.Available() {
 			continue
 		}
 		schema := t.InputSchema
@@ -317,6 +322,11 @@ func (r *Registry) Call(ctx context.Context, name string, rawArgs json.RawMessag
 		r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
 		return "", err
 	}
+	if tool.Available != nil && !tool.Available() {
+		err := fmt.Errorf("tool %s is currently unavailable (required external binary not found on PATH)", name)
+		r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
+		return "", err
+	}
 
 	wsName := ""
 	if !tool.NoWorkspace {
@@ -375,6 +385,18 @@ func summarizeCallArgs(name string, raw json.RawMessage) string {
 		if arr, ok := m["edits"].([]any); ok {
 			return fmt.Sprintf("%s%d file(s)", prefix, len(arr))
 		}
+	case "ast_edit":
+		prefix := ""
+		if dry, ok := m["dryRun"].(bool); ok && dry {
+			prefix = "dryRun "
+		}
+		if lang := str("language"); lang != "" {
+			prefix += lang + " "
+		}
+		if p := str("path"); p != "" {
+			return prefix + p
+		}
+		return strings.TrimSpace(prefix + truncateRunes(str("pattern"), 50))
 	case "read_slices":
 		n := 0
 		if arr, ok := m["slices"].([]any); ok {

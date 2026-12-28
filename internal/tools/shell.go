@@ -293,7 +293,7 @@ func parentDir(p string) string {
 var defaultProbeBinaries = []string{
 	"go", "node", "npm", "npx", "pnpm", "bun",
 	"rustc", "cargo", "python3", "pip3", "pytest",
-	"git", "rg", "fd", "make", "docker", "podman",
+	"git", "rg", "fd", "ast-grep", "make", "docker", "podman",
 	"cloudflared", "tailscale",
 }
 
