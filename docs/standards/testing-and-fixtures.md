@@ -1,4 +1,4 @@
-# Testing and Fixtures
+# Testing
 
 ## 3-Tier Test Hierarchy
 
@@ -6,7 +6,7 @@
 | :--- | :--- | :--- |
 | 1. Unit | Pure logic, security guards, edit engine tiers, schema budgets, mocked external CLIs (`ghExecFunc`) | `go test -race -short -count=1 ./...` |
 | 2. Binary E2E | Compiled `mcp-gate` binary over `cli`, `stdio` JSON-RPC, and `snapshot` (`cmd/mcp-gate/e2e_test.go`) | `go test -race -count=1 ./cmd/mcp-gate` |
-| 3. Stress and Bench | 2,500-file + 500-noise monorepo stress tests and deterministic baseline benchmarks | `make bench` / `make bench-baseline` |
+| 3. Stress Benchmarks | 2,500-file + 500-noise monorepo stress tests and deterministic baseline benchmarks | `make bench` / `make bench-baseline` |
 
 ## Rules
 

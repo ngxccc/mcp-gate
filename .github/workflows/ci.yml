@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify-and-build:
-    name: Lint, Test, and Build Binaries
+  verify:
+    name: Verify
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -35,6 +35,9 @@ jobs:
 
       - name: Format Check
         run: make fmt-check
+
+      - name: Docs Lint
+        run: make docs-lint
 
       - name: Vet
         run: go vet ./...

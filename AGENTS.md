@@ -14,12 +14,12 @@ Go 1.24 pure-stdlib MCP server (`cmd/mcp-gate`, `internal/*`) serving Gemini Web
 
 MUST read the corresponding standard file under `docs/standards/` before modifying related code or tests:
 
-- **Issue tracking and tickets** → `docs/standards/issue-tracker.md`
-- **Domain glossary and ADRs** → `docs/standards/domain-docs.md`
-- **Comments and docstrings** → `docs/standards/code-comment-taxonomy.md`
-- **MCP, HTTP, and CLI error contracts** → `docs/standards/api-design-and-error-handling.md`
-- **Locks, race conditions, and concurrency** → `docs/standards/concurrency-and-locking.md`
-- **Tests, benchmarks, and fixtures** → `docs/standards/testing-and-fixtures.md`
-- **Auth, path jail, shell policy, and SSRF** → `docs/standards/security-and-cryptography.md`
-- **Branches, commits, and PRs** → `docs/standards/git-flow-and-pr-matrix.md`
-- **Reviewing a branch, diff, or PR** → `docs/standards/code-review.md`
+- **Issue Tracking** → `docs/standards/issue-tracker.md`
+- **Domain Docs** → `docs/standards/domain-docs.md`
+- **Code Comments** → `docs/standards/code-comment-taxonomy.md`
+- **API Contracts** → `docs/standards/api-design-and-error-handling.md`
+- **Concurrency** → `docs/standards/concurrency-and-locking.md`
+- **Testing** → `docs/standards/testing-and-fixtures.md`
+- **Security** → `docs/standards/security-and-cryptography.md`
+- **Git Flow** → `docs/standards/git-flow-and-pr-matrix.md`
+- **Code Review** → `docs/standards/code-review.md`

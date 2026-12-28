@@ -1,4 +1,4 @@
-# Code Review Standards and Deterministic Guardrails
+# Code Review
 
 ## Rule → Enforcer Matrix
 
@@ -12,6 +12,7 @@ Reviewers MUST skip items already enforced by tooling and focus on architecture,
 | Data races and unit/E2E correctness | `go test -race -count=1 ./...` | `make test` + CI |
 | Wire schema size budgets (`full <= 12,000 B`, `fast <= 6 KB`) | `TestSchemaSizeBudget`, `TestBaselineScenariosDeterministic` | `make test` + CI |
 | Antigravity plugin manifest/hooks strict schema | `agy plugin validate --strict` | Local after adapter changes |
+| Single-concept labels/headings in templates and docs (no `and`/`&` joiners) | `scripts/docslint` | `make docs-lint` + CI |
 | Cross-platform static binary builds (Linux/Windows amd64) | `make build-linux-amd64`, `make build-windows-amd64` | CI + PR artifact upload |
 
 ## Diff Noise Excludes

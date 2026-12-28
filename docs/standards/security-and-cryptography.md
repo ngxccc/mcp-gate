@@ -1,4 +1,4 @@
-# Security and Cryptography
+# Security
 
 ## Non-Negotiable Invariants
 

@@ -14,19 +14,25 @@ body:
     validations:
       required: true
   - type: textarea
-    id: context
+    id: reproduction
     attributes:
-      label: Reproduction and Environment
+      label: Reproduction
       value: |
         ### Observed Behavior
 
         ### Steps to Reproduce
         1. 
         2. 
-
-        ### Environment
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      value: |
         - Surface: HTTP/SSE (Gemini Web) / stdio (`agy` / `omp`) / `mcp-gate cli`
-        - OS and Go version:
+        - OS:
+        - Go version:
         - Commit / binary version:
     validations:
       required: true

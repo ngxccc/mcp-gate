@@ -13,10 +13,17 @@ body:
   - type: textarea
     id: context
     attributes:
-      label: Context and Schema Budget Impact
-      description: "Motivation and whether this affects full (12 KB) or fast (6 KB) wire schema budgets."
+      label: Context
+      description: "Motivation or current limitation."
     validations:
       required: true
+  - type: textarea
+    id: schema-budget
+    attributes:
+      label: Schema Budget Impact
+      description: "Whether this affects full (12 KB) or fast (6 KB) wire schema budgets."
+    validations:
+      required: false
   - type: textarea
     id: acceptance-criteria
     attributes:

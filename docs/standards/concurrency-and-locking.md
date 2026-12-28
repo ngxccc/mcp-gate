@@ -1,4 +1,4 @@
-# Concurrency and Locking
+# Concurrency
 
 ## Core Rules
 

@@ -1,8 +1,8 @@
-# API Design and Error Handling
+# API Contracts
 
-`mcp-gate` exposes three interfaces: **MCP JSON-RPC 2.0** (HTTP/SSE and `stdio`), **Local Dashboard REST API** (`/api/*`, localhost-only), and **CLI** (`mcp-gate cli|snapshot|init|telemetry`).
+`mcp-gate` exposes three interfaces: **MCP JSON-RPC 2.0** (HTTP/SSE, `stdio`), **Local Dashboard REST API** (`/api/*`, localhost-only), and **CLI** (`mcp-gate cli|snapshot|init|telemetry`).
 
-## Wire and Schema Contracts
+## Wire Contracts
 
 - **Schema budgets (CI-enforced)**:
   - `full` profile: `<= 12,000 B` (`TestBaselineScenariosDeterministic`) / `<= 12 KB` (`TestSchemaSizeBudget`).

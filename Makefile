@@ -2,7 +2,7 @@ BINARY := bin/mcp-gate
 VERSION ?= 0.1.0
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build build-static build-linux-amd64 build-windows-amd64 test vet lint fmt fmt-check bench bench-baseline clean
+.PHONY: build build-static build-linux-amd64 build-windows-amd64 test vet lint docs-lint fmt fmt-check bench bench-baseline clean
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/mcp-gate
@@ -24,6 +24,9 @@ vet:
 
 lint:
 	golangci-lint run ./...
+
+docs-lint:
+	go run ./scripts/docslint
 
 fmt:
 	golangci-lint fmt ./...

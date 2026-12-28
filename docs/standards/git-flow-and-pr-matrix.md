@@ -1,6 +1,6 @@
-# Git Flow and PR Matrix
+# Git Flow
 
-## Branch and Commit Conventions
+## Conventions
 
 - **Branch prefixes**: `feat/<slug>`, `fix/<slug>`, `refactor/<slug>`, `perf/<slug>`, `test/<slug>`, `chore/<slug>`, `docs/<slug>`.
 - **Conventional Commits**: `<type>(<scope>): <summary>` (`<= 72` chars, lowercase single-word scope, no trailing period).
