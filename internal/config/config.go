@@ -90,6 +90,7 @@ type State struct {
 	AllowedCmds      []string
 	Recents          []string
 	FunnelHost       string
+	noPersist        bool
 }
 
 // Snapshot is an immutable view of runtime state for HTTP responses.
@@ -196,6 +197,33 @@ func NewState(homeDir string) (*State, error) {
 	if len(s.Workspaces) == 1 {
 		for _, p := range s.Workspaces {
 			s.ProjectRoot = p
+		}
+	}
+	return s, nil
+}
+
+// NewEphemeralState creates an in-memory State (for stdio mode) that reads
+// AllowedCommands and SkillsDirs from homeDir/config.json if present, without
+// creating files or persisting any runtime changes back to disk.
+func NewEphemeralState(homeDir string) (*State, error) {
+	if homeDir == "" {
+		homeDir = DefaultHomeDir()
+	}
+	s := &State{
+		HomeDir:     homeDir,
+		ConfigFile:  filepath.Join(homeDir, "config.json"),
+		TunnelMode:  "none",
+		Workspaces:  make(map[string]string),
+		AllowedCmds: slices.Clone(DefaultAllowedCommands),
+		noPersist:   true,
+	}
+	p := s.loadPersistent()
+	if len(p.AllowedCommands) > 0 {
+		s.AllowedCmds = normalizeCommands(p.AllowedCommands)
+	}
+	for _, rawDir := range p.SkillsDirs {
+		if abs, err := resolveExistingDir(rawDir); err == nil {
+			s.SkillsDirs = dedupeStrings(append(s.SkillsDirs, abs), 20)
 		}
 	}
 	return s, nil
@@ -665,6 +693,9 @@ func (s *State) loadPersistent() Persistent {
 }
 
 func (s *State) savePersistent() error {
+	if s.noPersist {
+		return nil
+	}
 	s.mu.RLock()
 	wsCopy := make(map[string]string, len(s.Workspaces))
 	for k, v := range s.Workspaces {

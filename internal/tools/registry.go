@@ -111,9 +111,10 @@ type StatsSnapshot struct {
 }
 
 type Registry struct {
-	cfg   *config.State
-	tools []ToolDef
-	byKey map[string]ToolDef
+	cfg          *config.State
+	tools        []ToolDef
+	byKey        map[string]ToolDef
+	allowedTools map[string]bool
 
 	mu             sync.Mutex
 	totalCalls     int64
@@ -165,6 +166,63 @@ func NewRegistry(cfg *config.State) *Registry {
 	return r
 }
 
+// FastProfileTools is the compact high-leverage toolset for local coding agents
+// (e.g. Antigravity / OMP) that already have built-in single-file/shell tools.
+var FastProfileTools = []string{
+	"batch_search",
+	"read_slices",
+	"quick_outline",
+	"apply_edits",
+	"ast_edit",
+	"run_checks",
+	"git_commit_context",
+	"git_commit",
+}
+
+// SetToolFilter restricts exposed and callable tools by profile ("full" or
+// "fast") or an explicit list of tool names (which overrides profile).
+func (r *Registry) SetToolFilter(profile string, explicit []string) error {
+	if len(explicit) > 0 {
+		set := make(map[string]bool, len(explicit))
+		for _, raw := range explicit {
+			name := strings.TrimSpace(raw)
+			if name == "" {
+				continue
+			}
+			if _, ok := r.byKey[name]; !ok {
+				return fmt.Errorf("unknown tool %q in --tools", name)
+			}
+			set[name] = true
+		}
+		if len(set) == 0 {
+			return errors.New("--tools must specify at least one tool name")
+		}
+		r.allowedTools = set
+		return nil
+	}
+	switch strings.ToLower(strings.TrimSpace(profile)) {
+	case "", "full":
+		r.allowedTools = nil
+		return nil
+	case "fast":
+		set := make(map[string]bool, len(FastProfileTools))
+		for _, name := range FastProfileTools {
+			set[name] = true
+		}
+		r.allowedTools = set
+		return nil
+	default:
+		return fmt.Errorf("unknown tool profile %q (expected full or fast)", profile)
+	}
+}
+
+func (r *Registry) toolAllowed(name string) bool {
+	if r.allowedTools == nil {
+		return true
+	}
+	return r.allowedTools[name]
+}
+
 func (r *Registry) registerAll() {
 	r.tools = append(r.tools, r.fileTools()...)
 	r.tools = append(r.tools, r.astTools()...)
@@ -196,6 +254,9 @@ func (r *Registry) List() []ToolMeta {
 
 	out := make([]ToolMeta, 0, len(r.tools))
 	for _, t := range r.tools {
+		if !r.toolAllowed(t.Name) {
+			continue
+		}
 		if t.Name == "set_project" && !snap.SkipJail {
 			continue
 		}
@@ -305,6 +366,11 @@ func (r *Registry) Call(ctx context.Context, name string, rawArgs json.RawMessag
 	tool, ok := r.byKey[name]
 	if !ok {
 		err := fmt.Errorf("unknown tool: %s", name)
+		r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
+		return "", err
+	}
+	if !r.toolAllowed(name) {
+		err := fmt.Errorf("tool %s is disabled by active tool profile", name)
 		r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
 		return "", err
 	}
