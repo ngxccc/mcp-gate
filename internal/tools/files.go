@@ -675,6 +675,7 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 			}
 		}
 	} else {
+		var written []editedFile
 		for _, s := range staged {
 			if err := config.WriteFileAtomic(s.abs, s.content, s.perm); err != nil {
 				failures = append(failures, fmt.Sprintf("FAIL %s: %v", s.rel, err))
@@ -683,10 +684,14 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 				}
 				continue
 			}
+			written = append(written, editedFile{abs: s.abs, rel: s.rel, content: s.content})
 			report = append(report, "OK   "+s.summary)
 			if a.Diff {
 				report = append(report, buildCompactDiff(s.rel, s.before, string(s.content), s.existed, 2))
 			}
+		}
+		if diag := r.collectPostEditDiagnostics(ctx, written); diag != "" {
+			report = append(report, diag)
 		}
 	}
 	report = append(report, failures...)

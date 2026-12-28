@@ -127,6 +127,7 @@ type Registry struct {
 	jobs   map[string]*Job
 	jobSeq int
 
+	lsp       *LSPManager
 	telemetry atomic.Pointer[TelemetryLogger]
 }
 
@@ -155,6 +156,7 @@ func NewRegistry(cfg *config.State) *Registry {
 		byKey:  make(map[string]ToolDef),
 		byTool: make(map[string]ToolStats),
 		jobs:   make(map[string]*Job),
+		lsp:    NewLSPManager(),
 	}
 	r.registerAll()
 	for _, t := range r.tools {
@@ -565,6 +567,26 @@ func (r *Registry) StopAllJobs() {
 	for _, j := range list {
 		j.Stop()
 	}
+}
+
+func (r *Registry) StopAllLSP() {
+	if r.lsp != nil {
+		r.lsp.CloseAll()
+	}
+}
+
+func (r *Registry) LSPActiveStatus() []LSPServerStatus {
+	if r.lsp == nil {
+		return nil
+	}
+	return r.lsp.ActiveStatus()
+}
+
+func (r *Registry) LSPAvailableServers() map[string]string {
+	if r.lsp == nil {
+		return nil
+	}
+	return r.lsp.AvailableServers()
 }
 
 func (r *Registry) miscTools() []ToolDef {

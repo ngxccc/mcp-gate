@@ -427,6 +427,7 @@ func (r *Registry) runAstEdit(ctx context.Context, pattern, rewrite, language, r
 		return "No AST changes produced.", nil
 	}
 
+	var edited []editedFile
 	if !dryRun {
 		for _, s := range staged {
 			// Preserve symlink target if file is an in-workspace symlink.
@@ -439,6 +440,7 @@ func (r *Registry) runAstEdit(ctx context.Context, pattern, rewrite, language, r
 			if err := config.WriteFileAtomic(writeTarget, []byte(s.after), s.perm); err != nil {
 				return "", fmt.Errorf("write %s: %w", s.rel, err)
 			}
+			edited = append(edited, editedFile{abs: writeTarget, rel: s.rel, content: []byte(s.after)})
 		}
 	}
 
@@ -456,6 +458,12 @@ func (r *Registry) runAstEdit(ctx context.Context, pattern, rewrite, language, r
 		diff := buildMultiHunkDiff(s.rel, s.before, s.after, true, 2)
 		b.WriteString(diff)
 		b.WriteByte('\n')
+	}
+	if !dryRun && len(edited) > 0 {
+		if diag := r.collectPostEditDiagnostics(ctx, edited); diag != "" {
+			b.WriteString(diag)
+			b.WriteByte('\n')
+		}
 	}
 	out := strings.TrimSuffix(b.String(), "\n")
 	return applyInlineBudget(ctx, r, out, budgetOpts{
