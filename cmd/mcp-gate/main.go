@@ -29,6 +29,9 @@ func printVersion() {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "stdio" {
+		os.Exit(runStdioSubcommand(os.Args[2:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "telemetry" {
 		os.Exit(runTelemetrySubcommand(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	}

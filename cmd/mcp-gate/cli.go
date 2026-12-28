@@ -49,6 +49,7 @@ Commands:
   restart [options] [dir]   Stop and restart mcp-gate in the background
   status                    Show daemon status, PID, config, and workspaces
   logs [-f] [-n <count>]    Show or follow background log output (default: last 50 lines)
+  stdio [options] [dir]     Run MCP server over stdin/stdout (default --profile fast for local agents like agy/omp)
   telemetry [path] [--all] [--json]
                             Summarize JSONL tool-call telemetry logs
 
