@@ -15,8 +15,8 @@
       "totalRespBytes": 15819,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 65,
-      "p95Us": 5642
+      "p50Us": 76,
+      "p95Us": 5403
     },
     {
       "id": "S1_explore_batched",
@@ -28,8 +28,8 @@
       "totalRespBytes": 10690,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 278,
-      "p95Us": 11740
+      "p50Us": 441,
+      "p95Us": 6960
     },
     {
       "id": "S1_explore_symbol",
@@ -41,8 +41,8 @@
       "totalRespBytes": 2755,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 398,
-      "p95Us": 548
+      "p50Us": 527,
+      "p95Us": 710
     },
     {
       "id": "S2_refactor_naive",
@@ -54,8 +54,8 @@
       "totalRespBytes": 190,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 79,
-      "p95Us": 171
+      "p50Us": 86,
+      "p95Us": 188
     },
     {
       "id": "S2_refactor_batched",
@@ -64,11 +64,11 @@
       "logicalOps": 6,
       "callsPer10Ops": 1.67,
       "totalReqBytes": 566,
-      "totalRespBytes": 1748,
+      "totalRespBytes": 1134,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 253,
-      "p95Us": 399
+      "p50Us": 325,
+      "p95Us": 469
     },
     {
       "id": "S2_edit_mismatch",
@@ -80,8 +80,8 @@
       "totalRespBytes": 32,
       "truncationRate": 0,
       "errorRate": 0.5,
-      "p50Us": 69,
-      "p95Us": 91
+      "p50Us": 99,
+      "p95Us": 259
     },
     {
       "id": "S3_large_payload",
@@ -93,8 +93,8 @@
       "totalRespBytes": 21858,
       "truncationRate": 0.6667,
       "errorRate": 0,
-      "p50Us": 414,
-      "p95Us": 4232
+      "p50Us": 547,
+      "p95Us": 4340
     },
     {
       "id": "S4_checks_compact",
@@ -106,8 +106,8 @@
       "totalRespBytes": 43,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 190906,
-      "p95Us": 230154
+      "p50Us": 182107,
+      "p95Us": 196569
     },
     {
       "id": "S4_checks_full",
@@ -119,8 +119,8 @@
       "totalRespBytes": 157,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 169704,
-      "p95Us": 184362
+      "p50Us": 164069,
+      "p95Us": 168916
     }
   ],
   "protocol": {
