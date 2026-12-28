@@ -6,7 +6,11 @@
   let reveal = false;
   let realMcpUrl = '';
   let tunCfgDirty = false;
-  let allowlistDirty = false;
+  let allowedCmds = [];
+  let allowlistFilter = '';
+  let editingCmdIdx = null;
+  let allowlistSaving = false;
+  let lastAllowlistRenderKey = '';
 
   const $ = (id) => document.getElementById(id);
   const THEME_KEY = 'mcp-gate-theme';
@@ -19,11 +23,15 @@
   }
 
   function syncThemeBtn() {
-    const btn = $('themeBtn');
-    if (!btn) return;
     const mode = effectiveTheme();
-    btn.textContent = mode === 'dark' ? 'Dark' : 'Light';
-    btn.title = mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+    const label = mode === 'dark' ? 'Dark' : 'Light';
+    const title = mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+    ['themeBtn', 'themeBtnMobile'].forEach((id) => {
+      const btn = $(id);
+      if (!btn) return;
+      btn.textContent = label;
+      btn.title = title;
+    });
   }
 
   function initTheme() {
@@ -270,21 +278,75 @@
     await saveSetting(key, val);
   }
 
-  async function saveAllowlist(btn) {
-    const targetBtn = btn || $('saveAllowlistBtn');
-    const raw = $('allowlist').value;
-    const list = raw.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
-    const orig = targetBtn ? (targetBtn.dataset.orig || targetBtn.textContent) : '';
-    if (targetBtn) {
-      targetBtn.dataset.orig = orig;
-      targetBtn.disabled = true;
-      targetBtn.textContent = 'Saving...';
+  function isValidCmdName(name) {
+    return !!name && !/[\s/\\]/.test(name);
+  }
+
+  function setAllowlistErr(msg) {
+    const el = $('allowlistErr');
+    if (el) el.textContent = msg || '';
+  }
+
+  function renderAllowlist(force) {
+    const box = $('allowlistChips');
+    if (!box) return;
+    const q = allowlistFilter.trim().toLowerCase();
+    const key = JSON.stringify(allowedCmds) + '|' + q + '|' + String(editingCmdIdx);
+    if (!force && key === lastAllowlistRenderKey) return;
+    lastAllowlistRenderKey = key;
+
+    const visible = [];
+    for (let i = 0; i < allowedCmds.length; i++) {
+      const cmd = allowedCmds[i];
+      if (!q || cmd.toLowerCase().includes(q)) {
+        visible.push({ cmd, idx: i });
+      }
     }
+
+    const pill = $('allowlistCountPill');
+    if (pill) {
+      pill.textContent = q
+        ? visible.length + ' / ' + allowedCmds.length + ' commands'
+        : allowedCmds.length + ' command' + (allowedCmds.length === 1 ? '' : 's');
+    }
+
+    if (!visible.length) {
+      box.innerHTML = '<div class="muted cmd-empty">' +
+        (allowedCmds.length ? 'No commands match "' + esc(allowlistFilter.trim()) + '".' : 'No commands in allowlist.') +
+        '</div>';
+      return;
+    }
+
+    box.innerHTML = visible.map(({ cmd, idx }) => {
+      if (editingCmdIdx === idx) {
+        return '<span class="cmd-chip editing" data-cmd-idx="' + idx + '">' +
+          '<input type="text" class="cmd-chip-edit mono" data-cmd-edit="' + idx + '" value="' + esc(cmd) + '" aria-label="Rename command ' + esc(cmd) + '">' +
+          '</span>';
+      }
+      return '<span class="cmd-chip" data-cmd-idx="' + idx + '">' +
+        '<button type="button" class="cmd-chip-name mono" data-cmd-start-edit="' + idx + '" title="Click to rename">' + esc(cmd) + '</button>' +
+        '<button type="button" class="cmd-chip-rm" data-cmd-remove="' + idx + '" aria-label="Remove ' + esc(cmd) + '" title="Remove">×</button>' +
+        '</span>';
+    }).join('');
+
+    if (editingCmdIdx !== null) {
+      const inp = box.querySelector('input[data-cmd-edit]');
+      if (inp) {
+        inp.focus();
+        inp.select();
+      }
+    }
+  }
+
+  async function persistAllowlist(nextList, prevList) {
+    allowlistSaving = true;
+    allowedCmds = nextList;
+    renderAllowlist(true);
     try {
       const r = await fetch('/api/settings', {
         method: 'POST',
         headers: hdrs(true),
-        body: JSON.stringify({ allowedCommands: list }),
+        body: JSON.stringify({ allowedCommands: nextList }),
       });
       if (!r.ok) {
         let msg = 'HTTP ' + r.status;
@@ -294,17 +356,138 @@
         } catch (_) {}
         throw new Error(msg);
       }
-      allowlistDirty = false;
-      if ($('allowlistErr')) $('allowlistErr').textContent = '';
-      flashBtn(targetBtn, 'Saved!', 'saved');
-      tick();
-    } catch (err) {
-      if ($('allowlistErr')) {
-        $('allowlistErr').textContent = err && err.message ? err.message : 'Failed to save allowlist';
+      const d = await r.json();
+      if (Array.isArray(d.allowedCommands)) {
+        allowedCmds = d.allowedCommands;
       }
-      flashBtn(targetBtn, 'Failed', 'error');
+      renderAllowlist(true);
+      return true;
+    } catch (err) {
+      if (prevList) {
+        allowedCmds = prevList;
+        renderAllowlist(true);
+      }
+      setAllowlistErr(err && err.message ? err.message : 'Failed to save allowlist');
+      return false;
     } finally {
-      if (targetBtn) targetBtn.disabled = false;
+      allowlistSaving = false;
+    }
+  }
+
+  async function addAllowlistCommands() {
+    const inp = $('allowlistAddInput');
+    if (!inp) return;
+    const raw = inp.value;
+    const tokens = raw.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
+    if (!tokens.length) return;
+
+    const existing = new Set(allowedCmds);
+    const added = [];
+    const invalid = [];
+    const dupes = [];
+    for (const tok of tokens) {
+      if (!isValidCmdName(tok)) {
+        invalid.push(tok);
+      } else if (existing.has(tok)) {
+        dupes.push(tok);
+      } else {
+        existing.add(tok);
+        added.push(tok);
+      }
+    }
+
+    if (!added.length) {
+      const msgs = [];
+      if (invalid.length) msgs.push('Invalid base name(s): ' + invalid.join(', '));
+      if (dupes.length) msgs.push('Already in allowlist: ' + dupes.join(', '));
+      setAllowlistErr(msgs.join(' · '));
+      return;
+    }
+
+    const prev = allowedCmds.slice();
+    const next = allowedCmds.concat(added);
+    const ok = await persistAllowlist(next, prev);
+    if (ok) {
+      inp.value = '';
+      const notes = [];
+      if (invalid.length) notes.push('Skipped invalid: ' + invalid.join(', '));
+      if (dupes.length) notes.push('Skipped duplicate: ' + dupes.join(', '));
+      setAllowlistErr(notes.join(' · '));
+      flashBtn($('addAllowlistBtn'), 'Added!', 'saved');
+    }
+  }
+
+  async function removeAllowlistCommand(idx) {
+    if (idx < 0 || idx >= allowedCmds.length) return;
+    editingCmdIdx = null;
+    setAllowlistErr('');
+    const prev = allowedCmds.slice();
+    const next = allowedCmds.filter((_, i) => i !== idx);
+    await persistAllowlist(next, prev);
+  }
+
+  function startEditAllowlistCommand(idx) {
+    if (idx < 0 || idx >= allowedCmds.length) return;
+    setAllowlistErr('');
+    editingCmdIdx = idx;
+    renderAllowlist(true);
+  }
+
+  function cancelEditAllowlistCommand() {
+    if (editingCmdIdx === null) return;
+    editingCmdIdx = null;
+    renderAllowlist(true);
+  }
+
+  async function commitEditAllowlistCommand(idx, rawVal) {
+    if (editingCmdIdx !== idx) return;
+    editingCmdIdx = null;
+    const nextName = String(rawVal || '').trim();
+    const prevName = allowedCmds[idx];
+    if (!nextName || nextName === prevName) {
+      renderAllowlist(true);
+      return;
+    }
+    if (!isValidCmdName(nextName)) {
+      setAllowlistErr('Invalid command name "' + nextName + '" (base name only, no spaces or slashes).');
+      renderAllowlist(true);
+      return;
+    }
+    if (allowedCmds.some((c, i) => i !== idx && c === nextName)) {
+      setAllowlistErr('"' + nextName + '" is already in the allowlist.');
+      renderAllowlist(true);
+      return;
+    }
+    setAllowlistErr('');
+    const prev = allowedCmds.slice();
+    const next = allowedCmds.slice();
+    next[idx] = nextName;
+    await persistAllowlist(next, prev);
+  }
+
+  async function resetAllowlistDefaults(btn) {
+    if (!confirm('Reset Command Allowlist to default commands?')) return;
+    editingCmdIdx = null;
+    allowlistSaving = true;
+    setAllowlistErr('');
+    try {
+      const r = await fetch('/api/settings', {
+        method: 'POST',
+        headers: hdrs(true),
+        body: JSON.stringify({ resetAllowedCommands: true }),
+      });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const d = await r.json();
+      allowedCmds = Array.isArray(d.allowedCommands) ? d.allowedCommands : [];
+      allowlistFilter = '';
+      if ($('allowlistFilterInput')) $('allowlistFilterInput').value = '';
+      renderAllowlist(true);
+      flashBtn(btn, 'Reset!', 'saved');
+    } catch (err) {
+      setAllowlistErr(err && err.message ? err.message : 'Failed to reset allowlist');
+      flashBtn(btn, 'Failed', 'error');
+    } finally {
+      allowlistSaving = false;
     }
   }
 
@@ -333,12 +516,7 @@
       const d = await r.json();
 
       $('statusDot').className = 'dot';
-      $('statusText').textContent =
-        'ONLINE v' + d.version +
-        (d.readOnly ? ' · RO' : '') +
-        (d.shellEnabled
-          ? (d.allowRawShell ? ' · RAW SHELL' : ' · SHELL ALLOWLIST')
-          : ' · SHELL OFF');
+      $('statusText').textContent = 'ONLINE v' + d.version;
       $('uptimePill').textContent = 'Uptime: ' + fmtUptime(d.uptimeSec);
 
       $('jailBanner').style.display = d.skipJail ? 'block' : 'none';
@@ -361,6 +539,29 @@
       $('stErrors').textContent = d.totalErrors;
       $('stSessions').textContent = d.sseSessions;
       $('stClients').textContent = (d.oauthClients || []).length;
+      if ($('stRespBytes')) $('stRespBytes').textContent = fmtBytes(d.totalRespBytes || 0);
+      if ($('stTruncRate')) {
+        const rate = d.totalCalls > 0 ? ((d.totalTruncated || 0) * 100 / d.totalCalls).toFixed(1) + '%' : '0%';
+        $('stTruncRate').textContent = rate;
+      }
+
+      if ($('navWsBadge')) $('navWsBadge').textContent = (d.workspaces || []).length;
+      if ($('navSkillsBadge')) $('navSkillsBadge').textContent = d.skillsCount || 0;
+
+      // Per-tool telemetry breakdown table
+      if ($('toolStatsBody')) {
+        const entries = Object.entries(d.byTool || {}).sort((a, b) => (b[1].calls - a[1].calls) || a[0].localeCompare(b[0]));
+        if ($('toolStatsPill')) $('toolStatsPill').textContent = entries.length + ' active tool(s)';
+        $('toolStatsBody').innerHTML = entries.length ? entries.map(([name, st]) =>
+          '<tr><td class="mono">' + esc(name) +
+          '</td><td>' + st.calls +
+          '</td><td class="' + (st.errors > 0 ? 'fail' : 'muted') + '">' + st.errors +
+          '</td><td class="mono muted">' + esc(fmtBytes(st.totalRespBytes)) +
+          '</td><td class="mono muted">' + esc(fmtBytes(st.maxRespBytes)) +
+          '</td><td>' + (st.truncated > 0 ? '<span class="trunc-badge">' + st.truncated + '</span>' : '<span class="muted">0</span>') +
+          '</td></tr>'
+        ).join('') : '<tr><td colspan="6" class="muted">No tool calls recorded yet.</td></tr>';
+      }
 
       $('togRO').checked = d.readOnly;
       $('togShell').checked = d.shellEnabled;
@@ -378,9 +579,24 @@
       $('togRaw').checked = d.allowRawShell;
       $('togJail').checked = d.skipJail;
 
-      const al = $('allowlist');
-      if (!allowlistDirty && document.activeElement !== al) {
-        al.value = (d.allowedCommands || []).join(', ');
+      const alState = $('allowlistStatePill');
+      if (alState) {
+        if (!d.shellEnabled) {
+          alState.textContent = 'INACTIVE · SHELL OFF';
+          alState.className = 'pill pill-muted';
+          alState.style.display = '';
+        } else if (d.allowRawShell) {
+          alState.textContent = 'BYPASSED · RAW SHELL';
+          alState.className = 'pill pill-warn';
+          alState.style.display = '';
+        } else {
+          alState.style.display = 'none';
+        }
+      }
+
+      if (!allowlistSaving && editingCmdIdx === null) {
+        allowedCmds = Array.isArray(d.allowedCommands) ? d.allowedCommands.slice() : [];
+        renderAllowlist(false);
       }
 
       const workspaces = d.workspaces || [];
@@ -429,8 +645,15 @@
       ).join('') : '<tr><td colspan="5" class="muted">No registered OAuth clients.</td></tr>';
 
       const jobs = d.jobs || [];
-      $('jobsCard').style.display = jobs.length ? 'block' : 'none';
-      $('jobsBody').innerHTML = jobs.map((j) =>
+      const runningJobs = jobs.filter((j) => j.status === 'running').length;
+      const jobsBadge = $('navJobsBadge');
+      if (jobsBadge) {
+        const badgeCount = runningJobs || jobs.length;
+        jobsBadge.textContent = badgeCount;
+        jobsBadge.style.display = badgeCount > 0 ? '' : 'none';
+      }
+      if ($('jobsCountPill')) $('jobsCountPill').textContent = runningJobs ? runningJobs + ' running' : jobs.length + ' job(s)';
+      $('jobsBody').innerHTML = jobs.length ? jobs.map((j) =>
         '<tr><td class="mono">' + esc(j.id) + '</td><td class="mono muted">' + esc(j.workspace || '-') +
         '</td><td class="mono">' + esc(j.command) +
         '</td><td>' + esc(j.status) + '</td><td>' +
@@ -438,7 +661,19 @@
           ? '<button class="danger" data-stop-job="' + esc(j.id) + '">Stop</button>'
           : '') +
         '</td></tr>'
-      ).join('');
+      ).join('') : '<tr><td colspan="5" class="muted">No background jobs.</td></tr>';
+
+      const lspActive = d.lspActive || [];
+      if ($('lspCountPill')) $('lspCountPill').textContent = lspActive.length + ' active';
+      if ($('lspBody')) {
+        $('lspBody').innerHTML = lspActive.length ? lspActive.map((s) =>
+          '<tr><td class="mono">' + esc(s.workspace) +
+          '</td><td>' + esc(s.language) +
+          '</td><td class="mono muted">' + esc(s.binary) +
+          '</td><td class="muted">' + esc(fmtUptime(s.idleSec || 0)) +
+          '</td></tr>'
+        ).join('') : '<tr><td colspan="4" class="muted">No active LSP servers (enable LSP Diagnostics in Workspaces &amp; Security).</td></tr>';
+      }
 
       function fmtBytes(n) {
         if (!n) return '-';
@@ -465,8 +700,47 @@
     }
   }
 
+  // Navigation tabs (sidebar on desktop, underline tabs on narrow screens)
+  const TAB_ORDER = ['overview', 'security', 'skills', 'activity'];
+  function setActiveTab(name, updateHash) {
+    if (!TAB_ORDER.includes(name)) name = 'overview';
+    document.querySelectorAll('.nav-item[data-tab]').forEach((btn) => {
+      const on = btn.dataset.tab === name;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    document.querySelectorAll('.tab-panel[data-panel]').forEach((panel) => {
+      panel.classList.toggle('active', panel.dataset.panel === name);
+    });
+    try { localStorage.setItem('mcp-gate-tab', name); } catch (_) {}
+    if (updateHash && location.hash !== '#' + name) {
+      history.replaceState(null, '', '#' + name);
+    }
+  }
+  function initTabs() {
+    const hashTab = (location.hash || '').replace(/^#/, '');
+    let saved = '';
+    try { saved = localStorage.getItem('mcp-gate-tab') || ''; } catch (_) {}
+    setActiveTab(TAB_ORDER.includes(hashTab) ? hashTab : (TAB_ORDER.includes(saved) ? saved : 'overview'), false);
+    document.querySelectorAll('.nav-item[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => setActiveTab(btn.dataset.tab, true));
+    });
+    window.addEventListener('hashchange', () => {
+      const next = (location.hash || '').replace(/^#/, '');
+      if (TAB_ORDER.includes(next)) setActiveTab(next, false);
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (document.activeElement && document.activeElement.tagName) || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const idx = parseInt(e.key, 10) - 1;
+      if (idx >= 0 && idx < TAB_ORDER.length) setActiveTab(TAB_ORDER[idx], true);
+    });
+  }
+
   // Static event bindings
   $('themeBtn').addEventListener('click', toggleTheme);
+  if ($('themeBtnMobile')) $('themeBtnMobile').addEventListener('click', toggleTheme);
   if (colorSchemeMedia.addEventListener) {
     colorSchemeMedia.addEventListener('change', syncThemeBtn);
   }
@@ -511,14 +785,53 @@
       'Disable Folder Jail? AI clients will access your entire filesystem.'
     )
   );
-  $('saveAllowlistBtn').addEventListener('click', (e) => saveAllowlist(e.currentTarget));
-  $('allowlist').addEventListener('input', () => { allowlistDirty = true; });
-  $('allowlist').addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-      e.preventDefault();
-      saveAllowlist($('saveAllowlistBtn'));
-    }
-  });
+  if ($('addAllowlistBtn')) $('addAllowlistBtn').addEventListener('click', addAllowlistCommands);
+  if ($('allowlistAddInput')) {
+    $('allowlistAddInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addAllowlistCommands();
+      }
+    });
+  }
+  if ($('allowlistFilterInput')) {
+    $('allowlistFilterInput').addEventListener('input', (e) => {
+      allowlistFilter = e.target.value || '';
+      renderAllowlist(false);
+    });
+  }
+  if ($('resetAllowlistBtn')) {
+    $('resetAllowlistBtn').addEventListener('click', (e) => resetAllowlistDefaults(e.currentTarget));
+  }
+  if ($('allowlistChips')) {
+    $('allowlistChips').addEventListener('click', (e) => {
+      const rmBtn = e.target.closest('button[data-cmd-remove]');
+      if (rmBtn) {
+        removeAllowlistCommand(Number(rmBtn.dataset.cmdRemove));
+        return;
+      }
+      const editBtn = e.target.closest('button[data-cmd-start-edit]');
+      if (editBtn) {
+        startEditAllowlistCommand(Number(editBtn.dataset.cmdStartEdit));
+      }
+    });
+    $('allowlistChips').addEventListener('keydown', (e) => {
+      const inp = e.target.closest('input[data-cmd-edit]');
+      if (!inp) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commitEditAllowlistCommand(Number(inp.dataset.cmdEdit), inp.value);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        cancelEditAllowlistCommand();
+      }
+    });
+    $('allowlistChips').addEventListener('focusout', (e) => {
+      const inp = e.target.closest('input[data-cmd-edit]');
+      if (!inp) return;
+      commitEditAllowlistCommand(Number(inp.dataset.cmdEdit), inp.value);
+    });
+  }
   $('addSkillsDirBtn').addEventListener('click', addSkillsDir);
   $('skillsDirInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') addSkillsDir();
@@ -547,6 +860,7 @@
   });
 
   initTheme();
+  initTabs();
   tick();
   setInterval(tick, 2000);
 })();
