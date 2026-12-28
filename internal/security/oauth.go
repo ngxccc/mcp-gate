@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mcp-gate/internal/config"
 	"net/url"
 	"os"
 	"slices"
@@ -15,8 +16,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"mcp-gate/internal/config"
 )
 
 type OAuthClient struct {

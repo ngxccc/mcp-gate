@@ -114,7 +114,8 @@ func ValidateAllowlistCommand(argv []string, allowed []string, jailEnabled bool)
 					return "", nil, fmt.Errorf("git flag %q is blocked in allowlist mode while folder jail is on", a)
 				}
 			}
-			safePrefix := []string{"--no-pager", "-c", "core.pager=cat", "-c", "core.fsmonitor=false", "-c", "diff.external="}
+			safePrefix := make([]string, 0, 7+len(args))
+			safePrefix = append(safePrefix, "--no-pager", "-c", "core.pager=cat", "-c", "core.fsmonitor=false", "-c", "diff.external=")
 			args = append(safePrefix, args...)
 		case "rg":
 			for _, a := range args {

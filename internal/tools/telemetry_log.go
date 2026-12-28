@@ -325,16 +325,16 @@ func SanitizeTelemetryDetail(s string) string {
 
 // ToolTelemetrySummary holds aggregated per-tool stats parsed from JSONL telemetry logs.
 type ToolTelemetrySummary struct {
-	Tool          string  `json:"tool"`
-	Calls         int64   `json:"calls"`
-	Errors        int64   `json:"errors"`
-	TotalReqBytes int64   `json:"totalReqBytes"`
-	TotalRespBytes int64  `json:"totalRespBytes"`
-	AvgRespBytes  int64   `json:"avgRespBytes"`
-	Truncated     int64   `json:"truncated"`
-	TruncRate     float64 `json:"truncRatePct"`
-	P50US         int64   `json:"p50Us"`
-	P95US         int64   `json:"p95Us"`
+	Tool           string  `json:"tool"`
+	Calls          int64   `json:"calls"`
+	Errors         int64   `json:"errors"`
+	TotalReqBytes  int64   `json:"totalReqBytes"`
+	TotalRespBytes int64   `json:"totalRespBytes"`
+	AvgRespBytes   int64   `json:"avgRespBytes"`
+	Truncated      int64   `json:"truncated"`
+	TruncRate      float64 `json:"truncRatePct"`
+	P50US          int64   `json:"p50Us"`
+	P95US          int64   `json:"p95Us"`
 }
 
 // TelemetryAntiPatterns surfaces high-signal efficiency ratios from logged calls.
@@ -587,7 +587,7 @@ func percentileInt64(sorted []int64, p int) int64 {
 		return sorted[n-1]
 	}
 	// Nearest-rank percentile: ceil(p/100 * n) - 1
-	idx := (p*n + 99) / 100 - 1
+	idx := (p*n+99)/100 - 1
 	if idx < 0 {
 		idx = 0
 	}

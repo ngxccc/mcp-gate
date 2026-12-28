@@ -3,10 +3,9 @@ package main
 import (
 	"fmt"
 	"io"
+	"mcp-gate/internal/config"
 	"strconv"
 	"strings"
-
-	"mcp-gate/internal/config"
 )
 
 type projectSpec struct {

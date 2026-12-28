@@ -4,16 +4,15 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"mcp-gate/internal/config"
+	"mcp-gate/internal/server"
+	"mcp-gate/internal/tools"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
-
-	"mcp-gate/internal/config"
-	"mcp-gate/internal/server"
-	"mcp-gate/internal/tools"
 )
 
 func printStdioUsage(w io.Writer) {

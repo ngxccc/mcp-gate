@@ -6,13 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mcp-gate/internal/config"
+	"mcp-gate/internal/security"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-
-	"mcp-gate/internal/config"
-	"mcp-gate/internal/security"
 )
 
 const (

@@ -21,10 +21,10 @@ import (
 )
 
 const (
-	defaultLSPIdleTimeout    = 5 * time.Minute
-	defaultLSPDiagTimeout    = 2500 * time.Millisecond
-	defaultLSPColdStartWait  = 4500 * time.Millisecond
-	defaultLSPCrashCooldown  = 30 * time.Second
+	defaultLSPIdleTimeout   = 5 * time.Minute
+	defaultLSPDiagTimeout   = 2500 * time.Millisecond
+	defaultLSPColdStartWait = 4500 * time.Millisecond
+	defaultLSPCrashCooldown = 30 * time.Second
 )
 
 type lspCandidate struct {

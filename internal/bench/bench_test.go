@@ -3,14 +3,13 @@ package bench
 import (
 	"context"
 	"encoding/json"
+	"mcp-gate/internal/security"
+	"mcp-gate/internal/server"
+	"mcp-gate/internal/tunnel"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"mcp-gate/internal/security"
-	"mcp-gate/internal/server"
-	"mcp-gate/internal/tunnel"
 )
 
 func runBenchSteps(b *testing.B, steps []toolStep) {

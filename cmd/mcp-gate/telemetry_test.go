@@ -3,12 +3,11 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"mcp-gate/internal/tools"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"mcp-gate/internal/tools"
 )
 
 func TestParseCLITelemetryFlags(t *testing.T) {

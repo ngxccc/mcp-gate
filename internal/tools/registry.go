@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"mcp-gate/internal/config"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,12 +14,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"mcp-gate/internal/config"
 )
 
-type workspaceCtxKey struct{}
-type callMetricsCtxKey struct{}
+type (
+	workspaceCtxKey   struct{}
+	callMetricsCtxKey struct{}
+)
 
 type callMetrics struct {
 	mu        sync.Mutex

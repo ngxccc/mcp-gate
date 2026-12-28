@@ -7,17 +7,16 @@ import (
 	"fmt"
 	"html"
 	"io"
-	"net/http"
-	"net/url"
-	"strings"
-	"sync"
-	"time"
-
 	"mcp-gate/internal/config"
 	"mcp-gate/internal/dashboard"
 	"mcp-gate/internal/security"
 	"mcp-gate/internal/tools"
 	"mcp-gate/internal/tunnel"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
 )
 
 const MaxBodyBytes = 10 * 1024 * 1024
@@ -361,36 +360,36 @@ func (s *Server) dashboardData() map[string]any {
 		"skillsDirs":        snap.SkillsDirs,
 		"skillsCount":       len(s.tools.DiscoverSkills()),
 		"recentProjects":    snap.RecentProjects,
-		"readOnly":        snap.ReadOnly,
-		"shellEnabled":    snap.ShellEnabled,
-		"lspEnabled":      snap.LSPEnabled,
-		"lspActive":       s.tools.LSPActiveStatus(),
-		"lspAvailable":    s.tools.LSPAvailableServers(),
-		"allowRawShell":   snap.AllowRawShell,
-		"skipJail":        snap.SkipJail,
-		"allowedCommands": snap.AllowedCommands,
-		"toolsCount":      s.tools.Count(),
-		"toolNames":       s.tools.Names(),
-		"sseSessions":     sseCount,
-		"uptimeSec":       int64(time.Since(s.startedAt).Seconds()),
-		"startedAt":       s.startedAt.UTC().Format(time.RFC3339),
-		"totalCalls":      stats.TotalCalls,
-		"totalErrors":     stats.TotalErrors,
-		"totalRespBytes":  stats.TotalResponseBytes,
-		"totalTruncated":  stats.TotalTruncated,
-		"byTool":          stats.ByTool,
-		"recentCalls":     stats.RecentCalls,
-		"jobs":            s.tools.ListJobs(),
+		"readOnly":          snap.ReadOnly,
+		"shellEnabled":      snap.ShellEnabled,
+		"lspEnabled":        snap.LSPEnabled,
+		"lspActive":         s.tools.LSPActiveStatus(),
+		"lspAvailable":      s.tools.LSPAvailableServers(),
+		"allowRawShell":     snap.AllowRawShell,
+		"skipJail":          snap.SkipJail,
+		"allowedCommands":   snap.AllowedCommands,
+		"toolsCount":        s.tools.Count(),
+		"toolNames":         s.tools.Names(),
+		"sseSessions":       sseCount,
+		"uptimeSec":         int64(time.Since(s.startedAt).Seconds()),
+		"startedAt":         s.startedAt.UTC().Format(time.RFC3339),
+		"totalCalls":        stats.TotalCalls,
+		"totalErrors":       stats.TotalErrors,
+		"totalRespBytes":    stats.TotalResponseBytes,
+		"totalTruncated":    stats.TotalTruncated,
+		"byTool":            stats.ByTool,
+		"recentCalls":       stats.RecentCalls,
+		"jobs":              s.tools.ListJobs(),
 		"publicUrl":         snap.PublicURL,
 		"staticPublicUrl":   snap.StaticPublicURL,
 		"cloudflareTunnel":  snap.CloudflareTunnel,
 		"configFile":        s.cfg.ConfigFile,
 		"tunnelMode":        snap.TunnelMode,
 		"tunnelError":       snap.TunnelError,
-		"mcpUrl":          mcpURL,
-		"localMcpUrl":     localMcpURL,
-		"oauthClients":    s.oauth.ListClients(),
-		"oauthPending":    s.oauth.ListPendingRequests(),
+		"mcpUrl":            mcpURL,
+		"localMcpUrl":       localMcpURL,
+		"oauthClients":      s.oauth.ListClients(),
+		"oauthPending":      s.oauth.ListPendingRequests(),
 	}
 }
 

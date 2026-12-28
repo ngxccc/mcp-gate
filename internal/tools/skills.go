@@ -6,12 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"mcp-gate/internal/security"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"mcp-gate/internal/security"
 )
 
 type SkillMeta struct {

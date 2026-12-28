@@ -6,13 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mcp-gate/internal/security"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
-
-	"mcp-gate/internal/security"
 )
 
 func (r *Registry) runGit(ctx context.Context, gitArgs []string, timeout time.Duration) (int, string, error) {

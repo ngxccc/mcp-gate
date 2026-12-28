@@ -3,6 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"mcp-gate/internal/config"
+	"mcp-gate/internal/security"
+	"mcp-gate/internal/server"
+	"mcp-gate/internal/tools"
+	"mcp-gate/internal/tunnel"
 	"net"
 	"net/http"
 	"os"
@@ -14,12 +19,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"mcp-gate/internal/config"
-	"mcp-gate/internal/security"
-	"mcp-gate/internal/server"
-	"mcp-gate/internal/tools"
-	"mcp-gate/internal/tunnel"
 )
 
 var version = config.Version

@@ -6,13 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mcp-gate/internal/config"
 	"os/exec"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
-
-	"mcp-gate/internal/config"
 )
 
 var cfURLPattern = regexp.MustCompile(`https://[a-z0-9-]+\.trycloudflare\.com`)

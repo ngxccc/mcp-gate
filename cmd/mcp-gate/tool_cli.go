@@ -5,15 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mcp-gate/internal/config"
+	"mcp-gate/internal/tools"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
-
-	"mcp-gate/internal/config"
-	"mcp-gate/internal/tools"
 )
 
 func printToolCLIUsage(w io.Writer) {

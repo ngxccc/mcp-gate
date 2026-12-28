@@ -5,12 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"mcp-gate/internal/config"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"mcp-gate/internal/config"
 )
 
 //go:embed all:templates

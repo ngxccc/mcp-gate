@@ -419,7 +419,7 @@ func findNormalizedLineBlock(content string, fileLines []string, offsets []int, 
 				bEnd = offsets[lastLineIdx+1] - 1
 			}
 		}
-		adjRepl := repl
+		var adjRepl string
 		if hadTrailingNL {
 			trimmedRepl := strings.TrimSuffix(repl, "\n")
 			adjRepl = reindentReplacement(trimmedRepl, targetIndent, fileIndent)

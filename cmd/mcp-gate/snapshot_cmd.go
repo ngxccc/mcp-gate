@@ -5,11 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mcp-gate/internal/snapshot"
 	"strconv"
 	"strings"
 	"time"
-
-	"mcp-gate/internal/snapshot"
 )
 
 func printSnapshotUsage(w io.Writer) {

@@ -3,9 +3,8 @@ package main
 import (
 	"fmt"
 	"io"
-	"strings"
-
 	"mcp-gate/internal/adapters"
+	"strings"
 )
 
 func printInitUsage(w io.Writer) {

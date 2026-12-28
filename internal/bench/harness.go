@@ -5,6 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"mcp-gate/internal/config"
+	"mcp-gate/internal/security"
+	"mcp-gate/internal/server"
+	"mcp-gate/internal/tools"
+	"mcp-gate/internal/tunnel"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,12 +18,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-
-	"mcp-gate/internal/config"
-	"mcp-gate/internal/security"
-	"mcp-gate/internal/server"
-	"mcp-gate/internal/tools"
-	"mcp-gate/internal/tunnel"
 )
 
 type ToolSchemaSize struct {

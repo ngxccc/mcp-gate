@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
+	"mcp-gate/internal/security"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,8 +17,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"mcp-gate/internal/security"
 )
 
 var skipDirs = map[string]bool{
@@ -321,7 +321,8 @@ func (r *Registry) runRipgrep(ctx context.Context, rgPath, base string, q search
 	cmd.Stderr = &stderr
 	err = cmd.Run()
 	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
 			return "No matches.", nil
 		}
 		if stderr.Len() > 0 {

@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"encoding/json"
-
 	"mcp-gate/internal/security"
 )
 

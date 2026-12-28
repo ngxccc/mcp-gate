@@ -20,13 +20,13 @@ const (
 )
 
 var (
-	cgnatPrefix     = netip.MustParsePrefix("100.64.0.0/10")
-	benchPrefix     = netip.MustParsePrefix("198.18.0.0/15")
-	testNet1Prefix  = netip.MustParsePrefix("192.0.2.0/24")
-	testNet2Prefix  = netip.MustParsePrefix("198.51.100.0/24")
-	testNet3Prefix  = netip.MustParsePrefix("203.0.113.0/24")
-	nat64Prefix     = netip.MustParsePrefix("64:ff9b::/96")
-	docV6Prefix     = netip.MustParsePrefix("2001:db8::/32")
+	cgnatPrefix    = netip.MustParsePrefix("100.64.0.0/10")
+	benchPrefix    = netip.MustParsePrefix("198.18.0.0/15")
+	testNet1Prefix = netip.MustParsePrefix("192.0.2.0/24")
+	testNet2Prefix = netip.MustParsePrefix("198.51.100.0/24")
+	testNet3Prefix = netip.MustParsePrefix("203.0.113.0/24")
+	nat64Prefix    = netip.MustParsePrefix("64:ff9b::/96")
+	docV6Prefix    = netip.MustParsePrefix("2001:db8::/32")
 )
 
 // IsPrivateAddr blocks loopback, private LAN, link-local, unspecified, multicast, CGNAT, and reserved ranges.
@@ -138,7 +138,7 @@ func fetchHTTPSHop(ctx context.Context, rawURL string, hops int) (string, error)
 			return http.ErrUseLastResponse
 		},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
 	if err != nil {
 		return "", err
 	}

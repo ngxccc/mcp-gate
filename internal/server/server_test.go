@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"mcp-gate/internal/config"
+	"mcp-gate/internal/security"
+	"mcp-gate/internal/tools"
+	"mcp-gate/internal/tunnel"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,11 +15,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"mcp-gate/internal/config"
-	"mcp-gate/internal/security"
-	"mcp-gate/internal/tools"
-	"mcp-gate/internal/tunnel"
 )
 
 func newTestServer(t *testing.T) (*Server, *config.State) {

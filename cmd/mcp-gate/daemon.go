@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mcp-gate/internal/config"
+	"mcp-gate/internal/tools"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -13,9 +15,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"mcp-gate/internal/config"
-	"mcp-gate/internal/tools"
 )
 
 const maxLogRotateBytes = 5 * 1024 * 1024
@@ -251,9 +250,9 @@ func spawnDaemon(cfg *config.State, args []string) error {
 	case err := <-done:
 		tail := readLastLines(cfg.LogFile, 20)
 		if tail != "" {
-			return fmt.Errorf("mcp-gate exited immediately (%v):\n%s", err, tail)
+			return fmt.Errorf("mcp-gate exited immediately (%w):\n%s", err, tail)
 		}
-		return fmt.Errorf("mcp-gate exited immediately: %v", err)
+		return fmt.Errorf("mcp-gate exited immediately: %w", err)
 	case <-time.After(600 * time.Millisecond):
 		// Confirm child wrote its PID file or is still alive.
 		if _, alive := readLivePID(cfg.PIDFile); !alive && !processAlive(childPID) {

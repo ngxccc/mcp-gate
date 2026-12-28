@@ -3,12 +3,11 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"mcp-gate/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"mcp-gate/internal/config"
 )
 
 func newSearchTestRegistry(t *testing.T) (*Registry, string) {

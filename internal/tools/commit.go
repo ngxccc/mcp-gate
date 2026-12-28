@@ -825,15 +825,15 @@ type splitCommitItem struct {
 }
 
 type preparedSplitCommit struct {
-	OrigIndex     int
-	Type          string
-	Scope         string
-	Summary       string
-	Message       string
-	Files         []string
-	Hunks         []hunkSelector
-	TargetFiles   []string
-	Dependencies  []int
+	OrigIndex    int
+	Type         string
+	Scope        string
+	Summary      string
+	Message      string
+	Files        []string
+	Hunks        []hunkSelector
+	TargetFiles  []string
+	Dependencies []int
 }
 
 func (r *Registry) handleGitSplitCommit(ctx context.Context, raw json.RawMessage) (string, error) {

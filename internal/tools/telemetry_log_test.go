@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"mcp-gate/internal/config"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -10,8 +11,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"mcp-gate/internal/config"
 )
 
 func TestDefaultTelemetryPathXDG(t *testing.T) {
@@ -192,8 +191,11 @@ func TestTelemetryLoggerOverflowAndClosedDrops(t *testing.T) {
 		done: make(chan struct{}),
 	}
 	rec := CallRecord{TS: "2026-12-28T05:00:00Z", Tool: "git_status", OK: true}
-	if !l.Enqueue(rec) || !l.Enqueue(rec) {
-		t.Fatalf("first two enqueues should succeed")
+	if !l.Enqueue(rec) {
+		t.Fatalf("first enqueue should succeed")
+	}
+	if !l.Enqueue(rec) {
+		t.Fatalf("second enqueue should succeed")
 	}
 	if l.Enqueue(rec) {
 		t.Fatalf("third enqueue into full queue should drop")

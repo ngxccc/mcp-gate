@@ -14,7 +14,7 @@ func SHA256Hex(s string) string {
 }
 
 func SafeEqual(a, b string) bool {
-	if len(a) == 0 || len(a) != len(b) {
+	if a == "" || len(a) != len(b) {
 		return false
 	}
 	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1

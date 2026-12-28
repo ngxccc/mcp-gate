@@ -191,7 +191,7 @@ func extractBraceSymbols(lines []string, pats []outlinePattern) []SymbolSpan {
 	for i, l := range lines {
 		for _, p := range pats {
 			m := p.re.FindStringSubmatch(l)
-			if m == nil || len(m) < 2 {
+			if len(m) < 2 {
 				continue
 			}
 			name := strings.TrimSpace(m[1])
@@ -291,7 +291,7 @@ func extractIndentSymbols(lines []string, pats []outlinePattern) []SymbolSpan {
 	for i, l := range lines {
 		for _, p := range pats {
 			m := p.re.FindStringSubmatch(l)
-			if m == nil || len(m) < 2 {
+			if len(m) < 2 {
 				continue
 			}
 			name := strings.TrimSpace(m[1])

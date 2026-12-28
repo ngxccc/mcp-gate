@@ -15,12 +15,12 @@ import (
 )
 
 const (
-	DefaultMaxBytes  = 1800
-	MinMaxBytes      = 256
-	MaxMaxBytes      = 8192
-	DefaultTimeout   = 250 * time.Millisecond
-	FormatText       = "text"
-	FormatAgyHook    = "agy-hook"
+	DefaultMaxBytes = 1800
+	MinMaxBytes     = 256
+	MaxMaxBytes     = 8192
+	DefaultTimeout  = 250 * time.Millisecond
+	FormatText      = "text"
+	FormatAgyHook   = "agy-hook"
 )
 
 // Options controls project snapshot generation.

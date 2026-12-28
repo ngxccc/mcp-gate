@@ -4,9 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"strings"
-
 	"mcp-gate/internal/tools"
+	"strings"
 )
 
 func runTelemetrySubcommand(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
