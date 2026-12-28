@@ -29,6 +29,8 @@ type cliOptions struct {
 	ProjectDir       string
 	Projects         []projectSpec
 	SkillsDirs       []string
+	TelemetryFile    string
+	NoTelemetry      bool
 	ShowHelp         bool
 	ShowVersion      bool
 }
@@ -47,6 +49,8 @@ Commands:
   restart [options] [dir]   Stop and restart mcp-gate in the background
   status                    Show daemon status, PID, config, and workspaces
   logs [-f] [-n <count>]    Show or follow background log output (default: last 50 lines)
+  telemetry [path] [--all] [--json]
+                            Summarize JSONL tool-call telemetry logs
 
 Arguments:
   project-dir               Project directory to expose (default: current directory,
@@ -62,6 +66,9 @@ Server options:
                             named tunnels or external reverse proxies
       --cf-tunnel <name>    Cloudflare Named Tunnel name/ID (requires --public-url)
       --no-open             Do not open the dashboard in a browser automatically
+      --telemetry-file <path>
+                            JSONL telemetry log path (default: ~/.config/mcp-gate/telemetry.jsonl)
+      --no-telemetry        Disable JSONL telemetry file logging
 
 Authentication options:
   -t, --token <token>       Explicit master token (min 16 chars; overrides MCP_GATE_TOKEN)
@@ -89,6 +96,8 @@ Environment variables:
   MCP_GATE_ALLOW_RAW_SHELL=1
                             Same as --allow-raw-shell
   MCP_GATE_SKIP_JAIL=1      Same as --dangerously-skip-jail
+  MCP_GATE_TELEMETRY_FILE   Same as --telemetry-file
+  MCP_GATE_NO_TELEMETRY=1   Same as --no-telemetry
 
 Examples:
   mcp-gate ./my-project
@@ -266,6 +275,22 @@ func parseCLIWithEnv(args []string, getenv func(string) string) (cliOptions, err
 				return opts, fmt.Errorf("flag %s does not accept a value", name)
 			}
 			opts.NoOpen = true
+		case "--telemetry-file":
+			val, next, err := nextValue(i, name, inline, hasInline)
+			if err != nil {
+				return opts, err
+			}
+			i = next
+			p := strings.TrimSpace(val)
+			if p == "" {
+				return opts, fmt.Errorf("flag --telemetry-file requires a file path")
+			}
+			opts.TelemetryFile = p
+		case "--no-telemetry":
+			if hasInline {
+				return opts, fmt.Errorf("flag %s does not accept a value", name)
+			}
+			opts.NoTelemetry = true
 		case "--read-only":
 			if hasInline {
 				return opts, fmt.Errorf("flag %s does not accept a value", name)
@@ -299,6 +324,9 @@ func parseCLIWithEnv(args []string, getenv func(string) string) (cliOptions, err
 	}
 	if opts.Token != "" && opts.RotateToken {
 		return opts, fmt.Errorf("cannot combine --token with --rotate-token")
+	}
+	if opts.NoTelemetry && opts.TelemetryFile != "" {
+		return opts, fmt.Errorf("cannot combine --no-telemetry with --telemetry-file")
 	}
 	enableShell := opts.EnableShell || (getenv != nil && getenv("MCP_GATE_ENABLE_SHELL") == "1")
 	if opts.AllowRawShell && !enableShell {

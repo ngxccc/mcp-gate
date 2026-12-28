@@ -29,6 +29,9 @@ func printVersion() {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "telemetry" {
+		os.Exit(runTelemetrySubcommand(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	}
 	if len(os.Args) > 1 && isDaemonSubcommand(os.Args[1]) {
 		os.Exit(runDaemonSubcommand(os.Args[1], os.Args[2:]))
 	}
@@ -171,6 +174,18 @@ func main() {
 	defer func() { _ = os.Remove(cfg.PIDFile) }()
 
 	reg := tools.NewRegistry(cfg)
+	noTelemetry := opts.NoTelemetry || os.Getenv("MCP_GATE_NO_TELEMETRY") == "1"
+	if !noTelemetry {
+		telemetryPath := opts.TelemetryFile
+		if telemetryPath == "" {
+			telemetryPath = strings.TrimSpace(os.Getenv("MCP_GATE_TELEMETRY_FILE"))
+		}
+		if tl, err := tools.NewTelemetryLogger(tools.TelemetryLogConfig{Path: telemetryPath}); err != nil {
+			fmt.Fprintf(os.Stderr, "Telemetry warning: %v\n", err)
+		} else {
+			reg.SetTelemetryLogger(tl)
+		}
+	}
 	oauth := security.NewOAuthStore(cfg.OAuthFile)
 	tun := tunnel.NewManager(cfg)
 	srv := server.New(cfg, reg, oauth, tun)
@@ -196,6 +211,11 @@ func main() {
 	}
 	fmt.Printf("Dashboard: %s\n", dashURL)
 	fmt.Printf("Config:    %s\n", cfg.ConfigFile)
+	if tl := reg.TelemetryLogger(); tl != nil {
+		fmt.Printf("Telemetry: %s\n", tl.Path())
+	} else {
+		fmt.Println("Telemetry: OFF")
+	}
 	fmt.Printf("Local MCP: http://127.0.0.1:%d/mcp/<token> (token stored in %s)\n", actualPort, cfg.TokenFile)
 	if jail {
 		fmt.Println("WARNING: --dangerously-skip-jail is ON. AI can access the entire filesystem.")
@@ -238,6 +258,9 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(ctx)
+	flushCtx, flushCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer flushCancel()
+	_ = reg.CloseTelemetry(flushCtx)
 }
 
 func listenFreePort(start int) (net.Listener, int, error) {
