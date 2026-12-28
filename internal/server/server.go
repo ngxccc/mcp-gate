@@ -784,17 +784,21 @@ func (s *Server) handleSetTunnel(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		ReadOnly        *bool    `json:"readOnly"`
-		ShellEnabled    *bool    `json:"shellEnabled"`
-		LSPEnabled      *bool    `json:"lspEnabled"`
-		AllowRawShell   *bool    `json:"allowRawShell"`
-		SkipJail        *bool    `json:"skipJail"`
-		AllowedCommands []string `json:"allowedCommands"`
+		ReadOnly             *bool    `json:"readOnly"`
+		ShellEnabled         *bool    `json:"shellEnabled"`
+		LSPEnabled           *bool    `json:"lspEnabled"`
+		AllowRawShell        *bool    `json:"allowRawShell"`
+		SkipJail             *bool    `json:"skipJail"`
+		AllowedCommands      []string `json:"allowedCommands"`
+		ResetAllowedCommands bool     `json:"resetAllowedCommands"`
 	}
 	raw, _ := readBody(r, 65536)
 	if err := json.Unmarshal(raw, &body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON"})
 		return
+	}
+	if body.ResetAllowedCommands {
+		body.AllowedCommands = config.DefaultAllowedCommands
 	}
 	s.cfg.UpdateSettings(body.ReadOnly, body.ShellEnabled, body.AllowRawShell, body.SkipJail, body.AllowedCommands)
 	if body.LSPEnabled != nil {
