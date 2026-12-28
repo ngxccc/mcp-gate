@@ -68,7 +68,7 @@ func (r *Registry) ghTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "gh_pr",
-			Description: "Create, edit, merge, or view GitHub PRs via gh (passes body over stdin --body-file - so newlines/Markdown never break).",
+			Description: "Create, edit, merge, or view GitHub PRs via gh (--body-file -).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
