@@ -19,9 +19,12 @@ func TestBaselineScenariosDeterministic(t *testing.T) {
 	if report.Iterations != 3 {
 		t.Fatalf("Iterations = %d, want 3", report.Iterations)
 	}
-	if report.Protocol.ToolsCount < 25 || report.Protocol.ToolsListBytes <= 0 || len(report.Protocol.PerToolSchemaBytes) != report.Protocol.ToolsCount {
+	if report.Protocol.ToolsCount < 18 || report.Protocol.ToolsListBytes <= 0 || len(report.Protocol.PerToolSchemaBytes) != report.Protocol.ToolsCount {
 		t.Fatalf("unexpected protocol metrics: count=%d bytes=%d perTool=%d",
 			report.Protocol.ToolsCount, report.Protocol.ToolsListBytes, len(report.Protocol.PerToolSchemaBytes))
+	}
+	if report.Protocol.ToolsListBytes > 12000 {
+		t.Fatalf("expected compact tools/list <= 12000 B, got %d B", report.Protocol.ToolsListBytes)
 	}
 
 	byID := make(map[string]ScenarioResult, len(report.Scenarios))

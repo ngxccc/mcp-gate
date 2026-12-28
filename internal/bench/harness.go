@@ -192,7 +192,7 @@ func measureProtocol(baseDir string) (ProtocolMetrics, error) {
 	if err := buildFixture(dir); err != nil {
 		return ProtocolMetrics{}, err
 	}
-	cfg, reg, err := newBenchEnv(dir, false)
+	cfg, reg, err := newBenchEnv(dir, true)
 	if err != nil {
 		return ProtocolMetrics{}, err
 	}
@@ -270,14 +270,14 @@ func RunBaseline(baseDir string, iterations int) (BaselineReport, error) {
 	}{
 		{
 			id:         "S1_explore_naive",
-			desc:       "Multi-file exploration via list_directory + 4x search_files + 4x read_file",
+			desc:       "Multi-file exploration via list_directory + 4x serial batch_search + 4x read_file",
 			logicalOps: 9,
 			steps: []toolStep{
 				{"list_directory", `{"path":"pkg"}`},
-				{"search_files", `{"query":"AlphaHandler","path":"pkg"}`},
-				{"search_files", `{"query":"BetaHandler","path":"pkg"}`},
-				{"search_files", `{"query":"GammaHandler","path":"pkg"}`},
-				{"search_files", `{"query":"DeltaHandler","path":"pkg"}`},
+				{"batch_search", `{"queries":[{"type":"text","pattern":"AlphaHandler","path":"pkg"}]}`},
+				{"batch_search", `{"queries":[{"type":"text","pattern":"BetaHandler","path":"pkg"}]}`},
+				{"batch_search", `{"queries":[{"type":"text","pattern":"GammaHandler","path":"pkg"}]}`},
+				{"batch_search", `{"queries":[{"type":"text","pattern":"DeltaHandler","path":"pkg"}]}`},
 				{"read_file", `{"path":"pkg/alpha.go"}`},
 				{"read_file", `{"path":"pkg/beta.go"}`},
 				{"read_file", `{"path":"pkg/gamma.go"}`},
@@ -305,15 +305,15 @@ func RunBaseline(baseDir string, iterations int) (BaselineReport, error) {
 		},
 		{
 			id:         "S2_refactor_naive",
-			desc:       "Cross-file 6-hunk refactor via 6x serial edit_file",
+			desc:       "Cross-file 6-hunk refactor via 6x serial single-hunk apply_edits",
 			logicalOps: 6,
 			steps: []toolStep{
-				{"edit_file", `{"path":"pkg/alpha.go","old_text":"AlphaHandlerVersion = \"v1\"","new_text":"AlphaHandlerVersion = \"v2\""}`},
-				{"edit_file", `{"path":"pkg/alpha.go","old_text":"return x + 1\n","new_text":"return x + 100\n"}`},
-				{"edit_file", `{"path":"pkg/beta.go","old_text":"BetaHandlerVersion = \"v1\"","new_text":"BetaHandlerVersion = \"v2\""}`},
-				{"edit_file", `{"path":"pkg/beta.go","old_text":"return x + 1\n","new_text":"return x + 100\n"}`},
-				{"edit_file", `{"path":"pkg/gamma.go","old_text":"GammaHandlerVersion = \"v1\"","new_text":"GammaHandlerVersion = \"v2\""}`},
-				{"edit_file", `{"path":"pkg/gamma.go","old_text":"return x + 1\n","new_text":"return x + 100\n"}`},
+				{"apply_edits", `{"edits":[{"path":"pkg/alpha.go","hunks":[{"target":"AlphaHandlerVersion = \"v1\"","replacement":"AlphaHandlerVersion = \"v2\""}]}]}`},
+				{"apply_edits", `{"edits":[{"path":"pkg/alpha.go","hunks":[{"target":"return x + 1\n","replacement":"return x + 100\n"}]}]}`},
+				{"apply_edits", `{"edits":[{"path":"pkg/beta.go","hunks":[{"target":"BetaHandlerVersion = \"v1\"","replacement":"BetaHandlerVersion = \"v2\""}]}]}`},
+				{"apply_edits", `{"edits":[{"path":"pkg/beta.go","hunks":[{"target":"return x + 1\n","replacement":"return x + 100\n"}]}]}`},
+				{"apply_edits", `{"edits":[{"path":"pkg/gamma.go","hunks":[{"target":"GammaHandlerVersion = \"v1\"","replacement":"GammaHandlerVersion = \"v2\""}]}]}`},
+				{"apply_edits", `{"edits":[{"path":"pkg/gamma.go","hunks":[{"target":"return x + 1\n","replacement":"return x + 100\n"}]}]}`},
 			},
 		},
 		{
@@ -330,11 +330,11 @@ func RunBaseline(baseDir string, iterations int) (BaselineReport, error) {
 		},
 		{
 			id:         "S2_edit_mismatch",
-			desc:       "Edit failure and retry baseline (1 failed edit_file + 1 successful retry)",
+			desc:       "Edit failure and retry baseline (1 failed apply_edits + 1 successful retry)",
 			logicalOps: 1,
 			steps: []toolStep{
-				{"edit_file", `{"path":"pkg/alpha.go","old_text":"NON_EXISTENT_TARGET","new_text":"x"}`},
-				{"edit_file", `{"path":"pkg/alpha.go","old_text":"AlphaHandlerVersion = \"v1\"","new_text":"AlphaHandlerVersion = \"v2\""}`},
+				{"apply_edits", `{"edits":[{"path":"pkg/alpha.go","hunks":[{"target":"NON_EXISTENT_TARGET","replacement":"x"}]}]}`},
+				{"apply_edits", `{"edits":[{"path":"pkg/alpha.go","hunks":[{"target":"AlphaHandlerVersion = \"v1\"","replacement":"AlphaHandlerVersion = \"v2\""}]}]}`},
 			},
 		},
 		{

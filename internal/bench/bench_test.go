@@ -47,10 +47,10 @@ func runBenchSteps(b *testing.B, steps []toolStep) {
 func BenchmarkS1ExploreNaive(b *testing.B) {
 	runBenchSteps(b, []toolStep{
 		{"list_directory", `{"path":"pkg"}`},
-		{"search_files", `{"query":"AlphaHandler","path":"pkg"}`},
-		{"search_files", `{"query":"BetaHandler","path":"pkg"}`},
-		{"search_files", `{"query":"GammaHandler","path":"pkg"}`},
-		{"search_files", `{"query":"DeltaHandler","path":"pkg"}`},
+		{"batch_search", `{"queries":[{"type":"text","pattern":"AlphaHandler","path":"pkg"}]}`},
+		{"batch_search", `{"queries":[{"type":"text","pattern":"BetaHandler","path":"pkg"}]}`},
+		{"batch_search", `{"queries":[{"type":"text","pattern":"GammaHandler","path":"pkg"}]}`},
+		{"batch_search", `{"queries":[{"type":"text","pattern":"DeltaHandler","path":"pkg"}]}`},
 		{"read_file", `{"path":"pkg/alpha.go"}`},
 		{"read_file", `{"path":"pkg/beta.go"}`},
 		{"read_file", `{"path":"pkg/gamma.go"}`},

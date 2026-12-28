@@ -7,16 +7,16 @@
   "scenarios": [
     {
       "id": "S1_explore_naive",
-      "description": "Multi-file exploration via list_directory + 4x search_files + 4x read_file",
+      "description": "Multi-file exploration via list_directory + 4x serial batch_search + 4x read_file",
       "toolCalls": 9,
       "logicalOps": 9,
       "callsPer10Ops": 10,
-      "totalReqBytes": 252,
-      "totalRespBytes": 15708,
+      "totalReqBytes": 372,
+      "totalRespBytes": 15819,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 95,
-      "p95Us": 5419
+      "p50Us": 65,
+      "p95Us": 5642
     },
     {
       "id": "S1_explore_batched",
@@ -28,8 +28,8 @@
       "totalRespBytes": 10690,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 544,
-      "p95Us": 6132
+      "p50Us": 278,
+      "p95Us": 11740
     },
     {
       "id": "S1_explore_symbol",
@@ -41,21 +41,21 @@
       "totalRespBytes": 2755,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 392,
-      "p95Us": 901
+      "p50Us": 398,
+      "p95Us": 548
     },
     {
       "id": "S2_refactor_naive",
-      "description": "Cross-file 6-hunk refactor via 6x serial edit_file",
+      "description": "Cross-file 6-hunk refactor via 6x serial single-hunk apply_edits",
       "toolCalls": 6,
       "logicalOps": 6,
       "callsPer10Ops": 10,
-      "totalReqBytes": 560,
-      "totalRespBytes": 112,
+      "totalReqBytes": 710,
+      "totalRespBytes": 190,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 73,
-      "p95Us": 517
+      "p50Us": 79,
+      "p95Us": 171
     },
     {
       "id": "S2_refactor_batched",
@@ -67,21 +67,21 @@
       "totalRespBytes": 1748,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 240,
-      "p95Us": 319
+      "p50Us": 253,
+      "p95Us": 399
     },
     {
       "id": "S2_edit_mismatch",
-      "description": "Edit failure and retry baseline (1 failed edit_file + 1 successful retry)",
+      "description": "Edit failure and retry baseline (1 failed apply_edits + 1 successful retry)",
       "toolCalls": 2,
       "logicalOps": 1,
       "callsPer10Ops": 20,
-      "totalReqBytes": 178,
-      "totalRespBytes": 19,
+      "totalReqBytes": 228,
+      "totalRespBytes": 32,
       "truncationRate": 0,
       "errorRate": 0.5,
-      "p50Us": 51,
-      "p95Us": 78
+      "p50Us": 69,
+      "p95Us": 91
     },
     {
       "id": "S3_large_payload",
@@ -93,8 +93,8 @@
       "totalRespBytes": 21858,
       "truncationRate": 0.6667,
       "errorRate": 0,
-      "p50Us": 579,
-      "p95Us": 7130
+      "p50Us": 414,
+      "p95Us": 4232
     },
     {
       "id": "S4_checks_compact",
@@ -106,8 +106,8 @@
       "totalRespBytes": 43,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 206282,
-      "p95Us": 210948
+      "p50Us": 190906,
+      "p95Us": 230154
     },
     {
       "id": "S4_checks_full",
@@ -119,139 +119,103 @@
       "totalRespBytes": 157,
       "truncationRate": 0,
       "errorRate": 0,
-      "p50Us": 177200,
-      "p95Us": 195286
+      "p50Us": 169704,
+      "p95Us": 184362
     }
   ],
   "protocol": {
-    "toolsCount": 31,
-    "toolsListBytes": 19371,
+    "toolsCount": 22,
+    "toolsListBytes": 11120,
     "sampleCallWireBytes": 710,
     "sampleCallBodyBytes": 591,
     "perToolSchemaBytes": [
       {
-        "name": "git_commit",
-        "bytes": 1937
+        "name": "git_split_commit",
+        "bytes": 1002
       },
       {
-        "name": "git_split_commit",
-        "bytes": 1584
+        "name": "git_commit",
+        "bytes": 972
       },
       {
         "name": "batch_search",
-        "bytes": 1103
+        "bytes": 941
       },
       {
         "name": "apply_edits",
-        "bytes": 1089
-      },
-      {
-        "name": "git_commit_context",
-        "bytes": 959
+        "bytes": 914
       },
       {
         "name": "read_slices",
-        "bytes": 883
+        "bytes": 748
       },
       {
         "name": "run_checks",
-        "bytes": 776
-      },
-      {
-        "name": "read_skill",
-        "bytes": 632
-      },
-      {
-        "name": "list_skills",
-        "bytes": 583
-      },
-      {
-        "name": "quick_outline",
-        "bytes": 579
-      },
-      {
-        "name": "probe_tools",
-        "bytes": 576
-      },
-      {
-        "name": "execute_command",
-        "bytes": 569
+        "bytes": 682
       },
       {
         "name": "read_file",
-        "bytes": 550
+        "bytes": 497
       },
       {
-        "name": "write_files",
-        "bytes": 529
+        "name": "git_commit_context",
+        "bytes": 472
       },
       {
-        "name": "search_files",
-        "bytes": 488
+        "name": "quick_outline",
+        "bytes": 471
       },
       {
-        "name": "edit_file",
-        "bytes": 478
+        "name": "manage_job",
+        "bytes": 455
       },
       {
-        "name": "read_files",
-        "bytes": 473
+        "name": "execute_command",
+        "bytes": 389
       },
       {
-        "name": "move_file",
-        "bytes": 470
-      },
-      {
-        "name": "write_file",
-        "bytes": 460
-      },
-      {
-        "name": "delete_file",
-        "bytes": 459
-      },
-      {
-        "name": "start_job",
-        "bytes": 442
-      },
-      {
-        "name": "git_diff",
-        "bytes": 417
-      },
-      {
-        "name": "get_file_info",
-        "bytes": 413
-      },
-      {
-        "name": "job_status",
-        "bytes": 403
-      },
-      {
-        "name": "stop_job",
-        "bytes": 396
-      },
-      {
-        "name": "list_directory",
+        "name": "read_skill",
         "bytes": 385
       },
       {
-        "name": "git_status",
-        "bytes": 375
+        "name": "move_file",
+        "bytes": 384
       },
       {
-        "name": "get_current_project",
-        "bytes": 360
+        "name": "delete_file",
+        "bytes": 368
       },
       {
-        "name": "list_jobs",
-        "bytes": 324
+        "name": "probe_tools",
+        "bytes": 359
       },
       {
-        "name": "fetch_url",
+        "name": "git_diff",
+        "bytes": 342
+      },
+      {
+        "name": "get_file_info",
+        "bytes": 331
+      },
+      {
+        "name": "list_directory",
         "bytes": 313
       },
       {
+        "name": "git_status",
+        "bytes": 284
+      },
+      {
+        "name": "list_skills",
+        "bytes": 268
+      },
+      {
+        "name": "fetch_url",
+        "bytes": 260
+      },
+      {
         "name": "list_workspaces",
-        "bytes": 290
+        "bytes": 216
       }
     ]
   }
