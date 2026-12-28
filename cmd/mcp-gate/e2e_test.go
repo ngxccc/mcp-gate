@@ -1,0 +1,232 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func buildTestBinary(tb testing.TB) string {
+	tb.Helper()
+	binName := "mcp-gate"
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	binPath := filepath.Join(tb.TempDir(), binName)
+	cmd := exec.Command("go", "build", "-o", binPath, ".")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		tb.Fatalf("go build failed: %v\n%s", err, string(out))
+	}
+	return binPath
+}
+
+func TestE2EBinaryCLIAndStdio(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping binary E2E test in -short mode")
+	}
+	bin := buildTestBinary(t)
+
+	// Build a realistic temporary project fixture.
+	proj := t.TempDir()
+	writeFile := func(rel, content string) {
+		t.Helper()
+		p := filepath.Join(proj, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", rel, err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatalf("write %s: %v", rel, err)
+		}
+	}
+	writeFile("src/auth.ts", `import { verifyJwt } from './jwt'
+export function authenticate(token: string) {
+  return verifyJwt(token)
+}
+`)
+	writeFile("src/auth.test.ts", `import { authenticate } from './auth'
+describe('authenticate', () => {
+  it('verifies token', () => {
+    authenticate('abc')
+  })
+})
+`)
+	writeFile("src/jwt.ts", `export function verifyJwt(t: string) { return t.length > 0 }
+`)
+	writeFile("package-lock.json", `{"name":"authenticate"}`+"\n")
+	writeFile("schema.sql", `CREATE TABLE sessions (id BIGSERIAL PRIMARY KEY);`+"\n")
+
+	tFile := filepath.Join(t.TempDir(), "telemetry.jsonl")
+
+	// 1. E2E: mcp-gate cli batch_search (symbol + related + auto-skip noise) with --json.
+	t.Run("cli_batch_search_json_and_telemetry", func(t *testing.T) {
+		start := time.Now()
+		cmd := exec.Command(bin, "cli",
+			"--project", proj,
+			"--telemetry-file", tFile,
+			"--json",
+			"batch_search",
+			`{"queries":[{"type":"symbol","pattern":"authenticate"},{"type":"related","pattern":"src/auth.ts"}]}`,
+		)
+		out, err := cmd.CombinedOutput()
+		elapsed := time.Since(start)
+		if err != nil {
+			t.Fatalf("cli batch_search failed (%v): %s", err, string(out))
+		}
+		t.Logf("cli batch_search cold-start wall time: %v", elapsed)
+
+		var env cliJSONEnvelope
+		if err := json.Unmarshal(out, &env); err != nil {
+			t.Fatalf("unmarshal json envelope: %v\nraw=%s", err, string(out))
+		}
+		if !env.OK {
+			t.Fatalf("expected ok=true, got %+v", env)
+		}
+		if !strings.Contains(env.Output, "Definitions:") || !strings.Contains(env.Output, "src/auth.ts:2") {
+			t.Errorf("expected definition in src/auth.ts:2, got:\n%s", env.Output)
+		}
+		if strings.Contains(env.Output, "package-lock.json") {
+			t.Errorf("expected package-lock.json to be skipped, got:\n%s", env.Output)
+		}
+		if !strings.Contains(env.Output, "src/auth.test.ts") || !strings.Contains(env.Output, "src/jwt.ts") {
+			t.Errorf("expected related test & import files, got:\n%s", env.Output)
+		}
+
+		// Verify unified telemetry log captured the CLI invocation.
+		tRaw, err := os.ReadFile(tFile)
+		if err != nil {
+			t.Fatalf("read telemetry file: %v", err)
+		}
+		if !strings.Contains(string(tRaw), `"tool":"batch_search"`) {
+			t.Errorf("expected telemetry entry for batch_search, got:\n%s", string(tRaw))
+		}
+	})
+
+	// 2. E2E: mcp-gate cli quick_outline on SQL + test file.
+	t.Run("cli_quick_outline_sql_and_tests", func(t *testing.T) {
+		cmd := exec.Command(bin, "cli",
+			"--project", proj,
+			"--no-telemetry",
+			"quick_outline",
+			`{"paths":["schema.sql","src/auth.test.ts"]}`,
+		)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("cli quick_outline failed (%v): %s", err, string(out))
+		}
+		s := string(out)
+		if !strings.Contains(s, "[table]: CREATE TABLE sessions") || !strings.Contains(s, "[suite]: describe('authenticate'") {
+			t.Errorf("unexpected outline output:\n%s", s)
+		}
+	})
+
+	// 3. E2E: mcp-gate cli --read-only blocks apply_edits.
+	t.Run("cli_read_only_blocks_write", func(t *testing.T) {
+		cmd := exec.Command(bin, "cli",
+			"--project", proj,
+			"--read-only",
+			"--no-telemetry",
+			"apply_edits",
+			`{"edits":[{"path":"blocked.txt","create":"nope"}]}`,
+		)
+		if out, err := cmd.CombinedOutput(); err == nil {
+			t.Fatalf("expected error in --read-only mode, got success:\n%s", string(out))
+		}
+		if _, err := os.Stat(filepath.Join(proj, "blocked.txt")); !os.IsNotExist(err) {
+			t.Fatalf("blocked.txt should not exist")
+		}
+	})
+
+	// 4. E2E: mcp-gate stdio --profile fast over real OS pipes.
+	t.Run("stdio_fast_profile_roundtrip", func(t *testing.T) {
+		cmd := exec.Command(bin, "stdio", "--profile", "fast", "--shell", "--no-telemetry", proj)
+		stdin, err := cmd.StdinPipe()
+		if err != nil {
+			t.Fatalf("stdin pipe: %v", err)
+		}
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatalf("stdout pipe: %v", err)
+		}
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+
+		if err := cmd.Start(); err != nil {
+			t.Fatalf("start stdio: %v", err)
+		}
+
+		reqs := []string{
+			`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"e2e","version":"1.0"}}}`,
+			`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+			`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"batch_search","arguments":{"queries":[{"type":"symbol","pattern":"verifyJwt"}]}}}`,
+		}
+		for _, r := range reqs {
+			if _, err := stdin.Write([]byte(r + "\n")); err != nil {
+				t.Fatalf("write request: %v", err)
+			}
+		}
+		_ = stdin.Close()
+
+		var lines []string
+		sc := bufio.NewScanner(stdout)
+		sc.Buffer(make([]byte, 0, 64*1024), 2*1024*1024)
+		for sc.Scan() {
+			if line := strings.TrimSpace(sc.Text()); line != "" {
+				lines = append(lines, line)
+			}
+		}
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("stdio exit error: %v\nstderr=%s", err, stderr.String())
+		}
+		if len(lines) != 3 {
+			t.Fatalf("expected 3 JSON-RPC responses, got %d:\n%s", len(lines), strings.Join(lines, "\n"))
+		}
+
+		// Check tools/list payload size and tool count.
+		var listResp struct {
+			ID     int `json:"id"`
+			Result struct {
+				Tools []struct {
+					Name string `json:"name"`
+				} `json:"tools"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil {
+			t.Fatalf("unmarshal tools/list: %v", err)
+		}
+		if len(listResp.Result.Tools) != 8 {
+			t.Fatalf("expected 8 fast-profile tools, got %d", len(listResp.Result.Tools))
+		}
+		if len(lines[1]) > 6*1024 {
+			t.Fatalf("stdio fast tools/list response %d B exceeds 6 KB", len(lines[1]))
+		}
+		if !strings.Contains(lines[2], "src/jwt.ts:1") {
+			t.Fatalf("expected verifyJwt definition in tools/call response, got:\n%s", lines[2])
+		}
+	})
+}
+
+func BenchmarkCLIColdStart(b *testing.B) {
+	bin := buildTestBinary(b)
+	proj := b.TempDir()
+	_ = os.WriteFile(filepath.Join(proj, "main.go"), []byte("package main\n\nfunc ColdStartTarget() {}\n"), 0o644)
+
+	b.ResetTimer()
+	for b.Loop() {
+		cmd := exec.Command(bin, "cli",
+			"--project", proj,
+			"--no-telemetry",
+			"batch_search",
+			`{"queries":[{"type":"symbol","pattern":"ColdStartTarget"}]}`,
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			b.Fatalf("cli failed: %v\n%s", err, string(out))
+		}
+	}
+}

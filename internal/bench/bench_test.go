@@ -66,6 +66,12 @@ func BenchmarkS1ExploreBatched(b *testing.B) {
 	})
 }
 
+func BenchmarkS1SearchSymbolRelated(b *testing.B) {
+	runBenchSteps(b, []toolStep{
+		{"batch_search", `{"queries":[{"type":"symbol","pattern":"AlphaHandler","path":"pkg"},{"type":"related","pattern":"pkg/alpha.go"}]}`},
+	})
+}
+
 func BenchmarkS3LargePayload(b *testing.B) {
 	runBenchSteps(b, []toolStep{
 		{"read_file", `{"path":"data/large.log"}`},
