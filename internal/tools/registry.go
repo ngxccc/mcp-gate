@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"mcp-gate/internal/config"
@@ -103,6 +104,7 @@ type StatsSnapshot struct {
 	TotalErrors        int64                `json:"totalErrors"`
 	TotalResponseBytes int64                `json:"totalRespBytes"`
 	TotalTruncated     int64                `json:"totalTruncated"`
+	TelemetryDropped   int64                `json:"telemetryDropped,omitempty"`
 	ByTool             map[string]ToolStats `json:"byTool,omitempty"`
 	RecentCalls        []CallRecord         `json:"recentCalls"`
 }
@@ -123,6 +125,27 @@ type Registry struct {
 	jobsMu sync.Mutex
 	jobs   map[string]*Job
 	jobSeq int
+
+	telemetry atomic.Pointer[TelemetryLogger]
+}
+
+// SetTelemetryLogger attaches an optional async JSONL telemetry logger to the registry.
+func (r *Registry) SetTelemetryLogger(tl *TelemetryLogger) {
+	r.telemetry.Store(tl)
+}
+
+// TelemetryLogger returns the currently attached telemetry logger, if any.
+func (r *Registry) TelemetryLogger() *TelemetryLogger {
+	return r.telemetry.Load()
+}
+
+// CloseTelemetry flushes and closes the attached telemetry logger, if any.
+func (r *Registry) CloseTelemetry(ctx context.Context) error {
+	tl := r.telemetry.Swap(nil)
+	if tl == nil {
+		return nil
+	}
+	return tl.Close(ctx)
 }
 
 func NewRegistry(cfg *config.State) *Registry {
@@ -399,8 +422,20 @@ func summarizeCallArgs(name string, raw json.RawMessage) string {
 }
 
 func (r *Registry) record(tool, workspace string, ok bool, ms, us int64, reqBytes, respBytes int, truncated bool, detail string) {
+	rec := CallRecord{
+		TS:            time.Now().UTC().Format(time.RFC3339),
+		Tool:          tool,
+		Workspace:     workspace,
+		OK:            ok,
+		MS:            ms,
+		US:            us,
+		RequestBytes:  reqBytes,
+		ResponseBytes: respBytes,
+		Truncated:     truncated,
+		Detail:        detail,
+	}
+
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.totalCalls++
 	if !ok {
 		r.totalErrors++
@@ -423,34 +458,26 @@ func (r *Registry) record(tool, workspace string, ok bool, ms, us int64, reqByte
 	}
 	r.byTool[tool] = ts
 
-	rec := CallRecord{
-		TS:            time.Now().UTC().Format(time.RFC3339),
-		Tool:          tool,
-		Workspace:     workspace,
-		OK:            ok,
-		MS:            ms,
-		US:            us,
-		RequestBytes:  reqBytes,
-		ResponseBytes: respBytes,
-		Truncated:     truncated,
-		Detail:        detail,
-	}
 	r.recentCalls = append([]CallRecord{rec}, r.recentCalls...)
 	if len(r.recentCalls) > 100 {
 		r.recentCalls = r.recentCalls[:100]
+	}
+	r.mu.Unlock()
+
+	if tl := r.telemetry.Load(); tl != nil {
+		tl.Enqueue(rec)
 	}
 }
 
 func (r *Registry) Stats() StatsSnapshot {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	cp := make([]CallRecord, len(r.recentCalls))
 	copy(cp, r.recentCalls)
 	byTool := make(map[string]ToolStats, len(r.byTool))
 	for k, v := range r.byTool {
 		byTool[k] = v
 	}
-	return StatsSnapshot{
+	snap := StatsSnapshot{
 		TotalCalls:         r.totalCalls,
 		TotalErrors:        r.totalErrors,
 		TotalResponseBytes: r.totalRespBytes,
@@ -458,6 +485,11 @@ func (r *Registry) Stats() StatsSnapshot {
 		ByTool:             byTool,
 		RecentCalls:        cp,
 	}
+	r.mu.Unlock()
+	if tl := r.telemetry.Load(); tl != nil {
+		snap.TelemetryDropped = tl.Dropped()
+	}
+	return snap
 }
 
 func decodeArgs[T any](raw json.RawMessage) (T, error) {
