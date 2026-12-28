@@ -122,7 +122,7 @@ func TestMoveDeleteAndAuditStats(t *testing.T) {
 	reg, _, proj := newTestRegistry(t)
 	ctx := context.Background()
 
-	if _, err := reg.Call(ctx, "write_file", json.RawMessage(`{"path":"a.txt","content":"line1\nneedle\nline3\n"}`)); err != nil {
+	if _, err := reg.Call(ctx, "apply_edits", json.RawMessage(`{"edits":[{"path":"a.txt","create":"line1\nneedle\nline3\n"}]}`)); err != nil {
 		t.Fatal(err)
 	}
 	// contextLines returns surrounding lines
@@ -239,29 +239,29 @@ func TestMultiWorkspaceOptionBIsolation(t *testing.T) {
 		t.Fatalf("unexpected beta read: %s err=%v", outB, err)
 	}
 
-	// Background job isolation across workspaces.
+	// Background job isolation across workspaces via manage_job.
 	on := true
 	cfg.UpdateSettings(nil, &on, nil, nil, nil)
-	started, err := reg.Call(ctx, "start_job", json.RawMessage(`{"workspace":"alpha","command":"echo alpha-job"}`))
+	started, err := reg.Call(ctx, "manage_job", json.RawMessage(`{"workspace":"alpha","action":"start","command":"echo alpha-job"}`))
 	if err != nil || !strings.Contains(started, "job-1") {
 		t.Fatalf("failed to start job: %s err=%v", started, err)
 	}
 	// beta cannot inspect or stop alpha's job.
-	if _, err := reg.Call(ctx, "job_status", json.RawMessage(`{"workspace":"beta","id":"job-1"}`)); err == nil {
-		t.Fatal("expected beta job_status on alpha job to fail")
+	if _, err := reg.Call(ctx, "manage_job", json.RawMessage(`{"workspace":"beta","action":"status","id":"job-1"}`)); err == nil {
+		t.Fatal("expected beta manage_job status on alpha job to fail")
 	}
-	if _, err := reg.Call(ctx, "stop_job", json.RawMessage(`{"workspace":"beta","id":"job-1"}`)); err == nil {
-		t.Fatal("expected beta stop_job on alpha job to fail")
+	if _, err := reg.Call(ctx, "manage_job", json.RawMessage(`{"workspace":"beta","action":"stop","id":"job-1"}`)); err == nil {
+		t.Fatal("expected beta manage_job stop on alpha job to fail")
 	}
-	// list_jobs filtered to beta does not include alpha's job.
-	betaJobs, err := reg.Call(ctx, "list_jobs", json.RawMessage(`{"workspace":"beta"}`))
+	// list filtered to beta does not include alpha's job.
+	betaJobs, err := reg.Call(ctx, "manage_job", json.RawMessage(`{"workspace":"beta","action":"list"}`))
 	if err != nil || strings.Contains(betaJobs, "job-1") {
-		t.Fatalf("expected beta list_jobs to exclude job-1, got: %s err=%v", betaJobs, err)
+		t.Fatalf("expected beta manage_job list to exclude job-1, got: %s err=%v", betaJobs, err)
 	}
 	// alpha can inspect its own job.
-	alphaStatus, err := reg.Call(ctx, "job_status", json.RawMessage(`{"workspace":"alpha","id":"job-1"}`))
+	alphaStatus, err := reg.Call(ctx, "manage_job", json.RawMessage(`{"workspace":"alpha","action":"status","id":"job-1"}`))
 	if err != nil || !strings.Contains(alphaStatus, "job-1 [alpha]") {
-		t.Fatalf("expected alpha job_status to succeed, got: %s err=%v", alphaStatus, err)
+		t.Fatalf("expected alpha manage_job status to succeed, got: %s err=%v", alphaStatus, err)
 	}
 
 	// Removing workspace down to 1 re-enables auto-select; removing the last one fails.
@@ -367,8 +367,37 @@ func TestSkillsDiscoveryFilteringAndJail(t *testing.T) {
 	}
 }
 
-func TestToolAnnotationsDestructiveFlag(t *testing.T) {
-	reg, _, _ := newTestRegistry(t)
+func TestToolAnnotationsAndDynamicFiltering(t *testing.T) {
+	reg, cfg, _ := newTestRegistry(t)
+
+	// With default settings (ReadOnly=false, ShellEnabled=false), shell tools must be hidden.
+	listDefault := make(map[string]bool)
+	for _, tm := range reg.List() {
+		listDefault[tm.Name] = true
+	}
+	for _, hidden := range []string{"execute_command", "run_checks", "manage_job"} {
+		if listDefault[hidden] {
+			t.Fatalf("expected shell tool %q to be hidden when ShellEnabled=false", hidden)
+		}
+	}
+	for _, removed := range []string{"search_files", "read_files", "write_file", "write_files", "edit_file", "get_current_project", "start_job", "job_status", "stop_job", "list_jobs"} {
+		if listDefault[removed] {
+			t.Fatalf("legacy tool %q should have been removed", removed)
+		}
+	}
+
+	// Enable ReadOnly=true: write tools must also be hidden.
+	ro := true
+	cfg.UpdateSettings(&ro, nil, nil, nil, nil)
+	for _, tm := range reg.List() {
+		if tm.Name == "apply_edits" || tm.Name == "delete_file" || tm.Name == "move_file" || tm.Name == "git_commit" || tm.Name == "git_split_commit" {
+			t.Fatalf("expected write tool %q to be hidden in ReadOnly mode", tm.Name)
+		}
+	}
+
+	// Enable Write + Shell: all active tools appear with accurate annotations.
+	ro, sh := false, true
+	cfg.UpdateSettings(&ro, &sh, nil, nil, nil)
 	byName := make(map[string]map[string]any)
 	for _, tm := range reg.List() {
 		byName[tm.Name] = tm.Annotations
@@ -384,15 +413,13 @@ func TestToolAnnotationsDestructiveFlag(t *testing.T) {
 		}
 	}
 	check("read_file", true, false)
+	check("read_slices", true, false)
+	check("batch_search", true, false)
 	check("list_skills", true, false)
-	check("edit_file", false, false)
-	check("start_job", false, false)
-	check("write_file", false, true)
-	check("write_files", false, true)
 	check("apply_edits", false, true)
 	check("delete_file", false, true)
 	check("move_file", false, true)
 	check("execute_command", false, true)
 	check("run_checks", false, true)
-	check("stop_job", false, true)
+	check("manage_job", false, true)
 }

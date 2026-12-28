@@ -50,8 +50,8 @@ func TestRegistryTelemetryPayloadTruncationAndAggregates(t *testing.T) {
 	}
 	ro, sh := true, false
 	cfg.UpdateSettings(&ro, &sh, nil, nil, nil)
-	if _, err := reg.Call(ctx, "write_file", json.RawMessage(`{"path":"x.txt","content":"hi"}`)); err == nil {
-		t.Fatal("expected error for write_file in read-only mode")
+	if _, err := reg.Call(ctx, "apply_edits", json.RawMessage(`{"edits":[{"path":"x.txt","create":"hi"}]}`)); err == nil {
+		t.Fatal("expected error for apply_edits in read-only mode")
 	}
 	if _, err := reg.Call(ctx, "execute_command", json.RawMessage(`{"command":"echo hi"}`)); err == nil {
 		t.Fatal("expected error for execute_command with shell disabled")
@@ -104,7 +104,7 @@ func TestRegistryTelemetryPayloadTruncationAndAggregates(t *testing.T) {
 	if stats.RecentCalls[2].Tool != "no_such_tool" || stats.RecentCalls[2].OK {
 		t.Fatalf("expected failed unknown-tool record, got %+v", stats.RecentCalls[2])
 	}
-	if stats.RecentCalls[1].Tool != "write_file" || stats.RecentCalls[1].OK {
+	if stats.RecentCalls[1].Tool != "apply_edits" || stats.RecentCalls[1].OK {
 		t.Fatalf("expected failed read-only record, got %+v", stats.RecentCalls[1])
 	}
 	if stats.RecentCalls[0].Tool != "execute_command" || stats.RecentCalls[0].OK {

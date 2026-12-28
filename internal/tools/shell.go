@@ -301,7 +301,7 @@ func (r *Registry) shellTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "execute_command",
-			Description: "Run a command inside the project folder. Requires Enable Shell in the dashboard. Runs directly via executable allowlist (no /bin/sh -c) unless Raw Shell is explicitly enabled.",
+			Description: "Run a single allowlisted command in the project folder.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -333,7 +333,7 @@ func (r *Registry) shellTools() []ToolDef {
 		},
 		{
 			Name:        "run_checks",
-			Description: "Run multiple independent non-interactive commands in parallel with compact output (agy-fast style). Requires Enable Shell.",
+			Description: "Run parallel non-interactive commands with compact output and head-tail failure folding.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -451,83 +451,24 @@ func (r *Registry) shellTools() []ToolDef {
 			},
 		},
 		{
-			Name:        "start_job",
-			Description: "Start a long-running background command (dev server, watcher). Requires Enable Shell.",
+			Name:        "manage_job",
+			Description: "Start, inspect, stop, or list background shell jobs in the workspace.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
+					"action":  map[string]any{"type": "string", "enum": []string{"start", "status", "stop", "list"}},
 					"command": map[string]any{"type": "string"},
+					"id":      map[string]any{"type": "string"},
 				},
-				"required": []string{"command"},
+				"required": []string{"action"},
 			},
-			Shell: true,
-			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
-				a, err := decodeArgs[struct {
-					Command string `json:"command"`
-				}](raw)
-				if err != nil {
-					return "", err
-				}
-				job, err := r.startJob(ctx, a.Command)
-				if err != nil {
-					return "", err
-				}
-				return fmt.Sprintf("Started %s [%s] (pid %d): %s", job.ID, job.Workspace, job.PID, job.Command), nil
-			},
-		},
-		{
-			Name:        "job_status",
-			Description: "Check status and recent output tail of a background job.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"id": map[string]any{"type": "string"},
-				},
-				"required": []string{"id"},
-			},
-			ReadOnly: true,
-			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
-				a, err := decodeArgs[struct {
-					ID string `json:"id"`
-				}](raw)
-				if err != nil {
-					return "", err
-				}
-				ws, err := r.workspaceOf(ctx)
-				if err != nil {
-					return "", err
-				}
-				r.jobsMu.Lock()
-				j, ok := r.jobs[a.ID]
-				r.jobsMu.Unlock()
-				if !ok || j.Workspace != ws.Name {
-					return "", fmt.Errorf("unknown job %q in workspace %q", a.ID, ws.Name)
-				}
-				st, started, code, tail := j.Info()
-				extra := ""
-				if code != nil {
-					extra = fmt.Sprintf(" (exit %d)", *code)
-				}
-				if tail == "" {
-					tail = "(no output yet)"
-				}
-				return fmt.Sprintf("%s [%s]: %s%s\nCommand: %s\nStarted: %s\n\n%s", j.ID, j.Workspace, st, extra, j.Command, started, tail), nil
-			},
-		},
-		{
-			Name:        "stop_job",
-			Description: "Stop a background job and its entire process group.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"id": map[string]any{"type": "string"},
-				},
-				"required": []string{"id"},
-			},
+			Shell:       true,
 			Destructive: true,
 			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
 				a, err := decodeArgs[struct {
-					ID string `json:"id"`
+					Action  string `json:"action"`
+					Command string `json:"command"`
+					ID      string `json:"id"`
 				}](raw)
 				if err != nil {
 					return "", err
@@ -536,41 +477,65 @@ func (r *Registry) shellTools() []ToolDef {
 				if err != nil {
 					return "", err
 				}
-				if !r.StopJobInWorkspace(a.ID, ws.Name) {
-					return "", fmt.Errorf("unknown job %q in workspace %q", a.ID, ws.Name)
+				switch a.Action {
+				case "start":
+					if strings.TrimSpace(a.Command) == "" {
+						return "", errors.New("command is required for action=start")
+					}
+					job, err := r.startJob(ctx, a.Command)
+					if err != nil {
+						return "", err
+					}
+					return fmt.Sprintf("Started %s [%s] (pid %d): %s", job.ID, job.Workspace, job.PID, job.Command), nil
+				case "status":
+					if strings.TrimSpace(a.ID) == "" {
+						return "", errors.New("id is required for action=status")
+					}
+					r.jobsMu.Lock()
+					j, ok := r.jobs[a.ID]
+					r.jobsMu.Unlock()
+					if !ok || j.Workspace != ws.Name {
+						return "", fmt.Errorf("unknown job %q in workspace %q", a.ID, ws.Name)
+					}
+					st, started, code, tail := j.Info()
+					extra := ""
+					if code != nil {
+						extra = fmt.Sprintf(" (exit %d)", *code)
+					}
+					if tail == "" {
+						tail = "(no output yet)"
+					}
+					return fmt.Sprintf("%s [%s]: %s%s\nCommand: %s\nStarted: %s\n\n%s", j.ID, j.Workspace, st, extra, j.Command, started, tail), nil
+				case "stop":
+					if strings.TrimSpace(a.ID) == "" {
+						return "", errors.New("id is required for action=stop")
+					}
+					if !r.StopJobInWorkspace(a.ID, ws.Name) {
+						return "", fmt.Errorf("unknown job %q in workspace %q", a.ID, ws.Name)
+					}
+					return "Stopped " + a.ID, nil
+				case "list":
+					list := r.ListJobsForWorkspace(ws.Name)
+					if len(list) == 0 {
+						return "No jobs.", nil
+					}
+					lines := make([]string, len(list))
+					for i, j := range list {
+						lines[i] = fmt.Sprintf("%s [%s]: %s — %s", j.ID, j.Workspace, j.Status, j.Command)
+					}
+					return strings.Join(lines, "\n"), nil
+				default:
+					return "", fmt.Errorf("unknown action %q (expected start, status, stop, or list)", a.Action)
 				}
-				return "Stopped " + a.ID, nil
-			},
-		},
-		{
-			Name:        "list_jobs",
-			Description: "List background jobs (optionally filtered by workspace).",
-			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
-			ReadOnly:    true,
-			NoWorkspace: true,
-			Run: func(ctx context.Context, _ json.RawMessage) (string, error) {
-				filter := ""
-				if ws, ok := WorkspaceFromContext(ctx); ok {
-					filter = ws.Name
-				}
-				list := r.ListJobsForWorkspace(filter)
-				if len(list) == 0 {
-					return "No jobs.", nil
-				}
-				lines := make([]string, len(list))
-				for i, j := range list {
-					lines[i] = fmt.Sprintf("%s [%s]: %s — %s", j.ID, j.Workspace, j.Status, j.Command)
-				}
-				return strings.Join(lines, "\n"), nil
 			},
 		},
 		{
 			Name:        "probe_tools",
-			Description: "Safely inspect OS/arch, project root, shell policy, and which dev tools are available on PATH (with versions). Never exposes secret environment variables.",
+			Description: "Inspect OS/arch, shell policy, and dev tool versions on PATH.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"names": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional subset of allowed tool names to check."},
+					"names": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 				},
 			},
 			ReadOnly: true,

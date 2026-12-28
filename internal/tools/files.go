@@ -116,7 +116,7 @@ func (r *Registry) fileTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "read_file",
-			Description: "Read a UTF-8 text file (optionally bounded by startLine/endLine) with line numbers.",
+			Description: "Read one UTF-8 file with line numbers (prefer read_slices for multi-file or symbol reads).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -166,67 +166,13 @@ func (r *Registry) fileTools() []ToolDef {
 			},
 		},
 		{
-			Name:        "read_files",
-			Description: "Read several UTF-8 text files at once.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"paths":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-					"maxChars": map[string]any{"type": "integer"},
-					"spill":    map[string]any{"type": "boolean"},
-				},
-				"required": []string{"paths"},
-			},
-			ReadOnly: true,
-			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
-				a, err := decodeArgs[struct {
-					Paths    []string `json:"paths"`
-					MaxChars int      `json:"maxChars"`
-					Spill    bool     `json:"spill"`
-				}](raw)
-				if err != nil {
-					return "", err
-				}
-				budget := a.MaxChars
-				if budget <= 0 {
-					budget = DefaultInlineBytes
-				}
-				if budget > MaxSliceBytes {
-					budget = MaxSliceBytes
-				}
-				var b strings.Builder
-				for i, p := range a.Paths {
-					if i > 0 {
-						b.WriteString("\n\n")
-					}
-					abs, rel, err := r.resolve(ctx, p)
-					if err != nil {
-						fmt.Fprintf(&b, "===== %s =====\n[error] %s", p, err.Error())
-						continue
-					}
-					text, err := readTextFile(abs)
-					if err != nil {
-						fmt.Fprintf(&b, "===== %s =====\n[error] %s", rel, err.Error())
-						continue
-					}
-					fmt.Fprintf(&b, "===== %s =====\n%s", rel, text)
-				}
-				return applyInlineBudget(ctx, r, b.String(), budgetOpts{
-					maxBytes:     budget,
-					spill:        a.Spill,
-					spillTag:     "read_files",
-					recoveryHint: "use read_slices, maxChars, or spill:true",
-				}), nil
-			},
-		},
-		{
 			Name:        "read_slices",
-			Description: "Batch symbol outlines, symbol lookups (path::Symbol), and small line-range slices across multiple files in one call (agy-fast style).",
+			Description: "Batch outlines, symbol lookups (path::Sym1,Sym2), and line-range slices across files.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"outlines":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-					"lineRanges": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Entries formatted as path:start-end,s2-e2 or path::Sym1,Sym2"},
+					"lineRanges": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "path:start-end or path::Sym1,Sym2"},
 					"slices": map[string]any{
 						"type": "array",
 						"items": map[string]any{
@@ -360,138 +306,8 @@ func (r *Registry) fileTools() []ToolDef {
 			},
 		},
 		{
-			Name:        "write_file",
-			Description: "Atomically create or overwrite a UTF-8 text file in the project folder.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"path":    map[string]any{"type": "string"},
-					"content": map[string]any{"type": "string"},
-				},
-				"required": []string{"path", "content"},
-			},
-			Write:       true,
-			Destructive: true,
-			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
-				a, err := decodeArgs[struct {
-					Path    string `json:"path"`
-					Content string `json:"content"`
-				}](raw)
-				if err != nil {
-					return "", err
-				}
-				abs, rel, err := r.resolve(ctx, a.Path)
-				if err != nil {
-					return "", err
-				}
-				if err := r.checkWriteAllowed(ctx, abs); err != nil {
-					return "", err
-				}
-				if err := config.WriteFileAtomic(abs, []byte(a.Content), 0o644); err != nil {
-					return "", err
-				}
-				return fmt.Sprintf("Wrote %s (%d bytes)", rel, len(a.Content)), nil
-			},
-		},
-		{
-			Name:        "write_files",
-			Description: "Create or overwrite multiple text files in one call.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"files": map[string]any{
-						"type": "array",
-						"items": map[string]any{
-							"type": "object",
-							"properties": map[string]any{
-								"path":    map[string]any{"type": "string"},
-								"content": map[string]any{"type": "string"},
-							},
-							"required": []string{"path", "content"},
-						},
-					},
-				},
-				"required": []string{"files"},
-			},
-			Write:       true,
-			Destructive: true,
-			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
-				a, err := decodeArgs[struct {
-					Files []struct {
-						Path    string `json:"path"`
-						Content string `json:"content"`
-					} `json:"files"`
-				}](raw)
-				if err != nil {
-					return "", err
-				}
-				var out []string
-				for _, f := range a.Files {
-					abs, rel, err := r.resolve(ctx, f.Path)
-					if err != nil {
-						return "", err
-					}
-					if err := r.checkWriteAllowed(ctx, abs); err != nil {
-						return "", err
-					}
-					if err := config.WriteFileAtomic(abs, []byte(f.Content), 0o644); err != nil {
-						return "", err
-					}
-					out = append(out, fmt.Sprintf("Wrote %s (%d bytes)", rel, len(f.Content)))
-				}
-				return strings.Join(out, "\n"), nil
-			},
-		},
-		{
-			Name:        "edit_file",
-			Description: "Replace an exact unique text snippet in a file.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"path":     map[string]any{"type": "string"},
-					"old_text": map[string]any{"type": "string"},
-					"new_text": map[string]any{"type": "string"},
-				},
-				"required": []string{"path", "old_text", "new_text"},
-			},
-			Write: true,
-			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
-				a, err := decodeArgs[struct {
-					Path    string `json:"path"`
-					OldText string `json:"old_text"`
-					NewText string `json:"new_text"`
-				}](raw)
-				if err != nil {
-					return "", err
-				}
-				abs, rel, err := r.resolve(ctx, a.Path)
-				if err != nil {
-					return "", err
-				}
-				if err := r.checkWriteAllowed(ctx, abs); err != nil {
-					return "", err
-				}
-				text, err := readTextFile(abs)
-				if err != nil {
-					return "", err
-				}
-				first := strings.Index(text, a.OldText)
-				if first < 0 {
-					return "", errors.New("old_text not found")
-				}
-				if strings.Index(text[first+len(a.OldText):], a.OldText) >= 0 && a.OldText != "" {
-					return "", errors.New("old_text is not unique")
-				}
-				updated := text[:first] + a.NewText + text[first+len(a.OldText):]
-				if err := config.WriteFileAtomic(abs, []byte(updated), 0o644); err != nil {
-					return "", err
-				}
-				return "Edited " + rel, nil
-			},
-		},
-		{
 			Name:        "apply_edits",
-			Description: "Preferred write tool. Atomic multi-file edits supporting hunks (with optional startLine/endLine/replaceAll), create/overwrite, dryRun, bestEffort, diff (±2 context lines), and optional verify command (requires Shell enabled).",
+			Description: "Atomic multi-file create, overwrite, and hunk edits with optional dryRun, bestEffort, diff, and verify command.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -534,7 +350,7 @@ func (r *Registry) fileTools() []ToolDef {
 		},
 		{
 			Name:        "delete_file",
-			Description: "Delete a file (or directory with recursive: true) inside the project folder.",
+			Description: "Delete a file or directory (recursive: true).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -583,7 +399,7 @@ func (r *Registry) fileTools() []ToolDef {
 		},
 		{
 			Name:        "move_file",
-			Description: "Rename or move a file or directory inside the project folder.",
+			Description: "Rename or move a file or directory.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -637,7 +453,7 @@ func (r *Registry) fileTools() []ToolDef {
 		},
 		{
 			Name:        "list_directory",
-			Description: "List files and folders inside a project directory.",
+			Description: "List files and folders in a directory.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -681,7 +497,7 @@ func (r *Registry) fileTools() []ToolDef {
 		},
 		{
 			Name:        "get_file_info",
-			Description: "Get metadata (size, type, timestamps) for a file or folder.",
+			Description: "Get size, type, and mtime for a path.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

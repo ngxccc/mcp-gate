@@ -83,14 +83,14 @@ func (r *Registry) commitTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "git_commit_context",
-			Description: "Inspect repository commit context in one read-only call: branch, status, staged/unstaged/untracked files, numstat, recent commits for style conventions, and numbered diff hunks for selective staging.",
+			Description: "Inspect branch, status, numstat, recent commits, and numbered diff hunks in one call.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"recentCount":  map[string]any{"type": "integer", "description": "Number of recent commits to include (default 10, max 50)."},
-					"includeHunks": map[string]any{"type": "boolean", "description": "Include numbered diff hunks per file (default true)."},
-					"stagedOnly":   map[string]any{"type": "boolean", "description": "Inspect staged (--cached) diff/hunks instead of unstaged working tree diff."},
-					"maxDiffBytes": map[string]any{"type": "integer", "description": "Max total bytes for hunk contents (default 24000, max 64000)."},
+					"recentCount":  map[string]any{"type": "integer"},
+					"includeHunks": map[string]any{"type": "boolean"},
+					"stagedOnly":   map[string]any{"type": "boolean"},
+					"maxDiffBytes": map[string]any{"type": "integer"},
 				},
 			},
 			ReadOnly: true,
@@ -98,20 +98,19 @@ func (r *Registry) commitTools() []ToolDef {
 		},
 		{
 			Name:        "git_commit",
-			Description: "Validate and create an atomic Conventional Commit. Supports selective file staging, selective hunk staging (by 1-based hunk indices from git_commit_context), stageAll, and dryRun preview. Respects read-only mode and path jail; never pushes.",
+			Description: "Create a Conventional Commit with selective file/hunk staging, stageAll, or dryRun (never pushes).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"type":     map[string]any{"type": "string", "description": "Conventional commit type (feat, fix, refactor, perf, docs, test, build, ci, chore, style, revert, deps, security, config, ux, release, hotfix, infra, init, merge, hack, wip)."},
-					"scope":    map[string]any{"type": "string", "description": "Optional lowercase scope (e.g. cli, dashboard, auth)."},
-					"breaking": map[string]any{"type": "boolean", "description": "Mark commit as a breaking change (!)."},
-					"summary":  map[string]any{"type": "string", "description": "Concise commit summary (<= 72 chars, no redundant type prefix)."},
-					"details":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional bullet points for the commit body."},
-					"footers":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional git trailers/footers (e.g. 'Refs: #42')."},
-					"files":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Repo-relative file paths to stage before committing."},
+					"type":     map[string]any{"type": "string", "description": "feat|fix|refactor|perf|docs|test|build|ci|chore|style|revert|deps|security|config"},
+					"scope":    map[string]any{"type": "string"},
+					"breaking": map[string]any{"type": "boolean"},
+					"summary":  map[string]any{"type": "string"},
+					"details":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"footers":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"files":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					"hunks": map[string]any{
-						"type":        "array",
-						"description": "Selective 1-based hunk indices per file to stage via git apply --cached.",
+						"type": "array",
 						"items": map[string]any{
 							"type": "object",
 							"properties": map[string]any{
@@ -121,8 +120,8 @@ func (r *Registry) commitTools() []ToolDef {
 							"required": []string{"path", "indices"},
 						},
 					},
-					"stageAll": map[string]any{"type": "boolean", "description": "Stage all tracked and untracked changes (git add -A) before committing."},
-					"dryRun":   map[string]any{"type": "boolean", "description": "Validate and preview the formatted commit without staging or committing."},
+					"stageAll": map[string]any{"type": "boolean"},
+					"dryRun":   map[string]any{"type": "boolean"},
 				},
 				"required": []string{"type", "summary"},
 			},
@@ -131,13 +130,12 @@ func (r *Registry) commitTools() []ToolDef {
 		},
 		{
 			Name:        "git_split_commit",
-			Description: "Validate and execute multiple atomic Conventional Commits in topological dependency order. Supports per-commit file and 1-based hunk selection (including splitting multiple hunks of the same file across commits) and dryRun preview. Requires a clean git index, respects read-only mode and path jail, and stops cleanly with progress if a git hook fails.",
+			Description: "Create multiple atomic Conventional Commits in dependency order with file/hunk selection and dryRun.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"commits": map[string]any{
-						"type":        "array",
-						"description": "Ordered list of atomic commits to create.",
+						"type": "array",
 						"items": map[string]any{
 							"type": "object",
 							"properties": map[string]any{
@@ -148,7 +146,7 @@ func (r *Registry) commitTools() []ToolDef {
 								"details":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 								"footers":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 								"files":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-								"dependencies": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "0-based indices of commits in this array that must be created before this commit."},
+								"dependencies": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}},
 								"hunks": map[string]any{
 									"type": "array",
 									"items": map[string]any{
@@ -164,7 +162,7 @@ func (r *Registry) commitTools() []ToolDef {
 							"required": []string{"type", "summary"},
 						},
 					},
-					"dryRun": map[string]any{"type": "boolean", "description": "Validate the full split plan and return execution order and formatted messages without committing."},
+					"dryRun": map[string]any{"type": "boolean"},
 				},
 				"required": []string{"commits"},
 			},

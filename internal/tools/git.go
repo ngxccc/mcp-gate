@@ -65,7 +65,7 @@ func (r *Registry) gitTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "git_status",
-			Description: "Run safe read-only git status --short --branch in the project folder.",
+			Description: "Read-only git status --short --branch.",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 			ReadOnly:    true,
 			Run: func(ctx context.Context, _ json.RawMessage) (string, error) {
@@ -81,7 +81,7 @@ func (r *Registry) gitTools() []ToolDef {
 		},
 		{
 			Name:        "git_diff",
-			Description: "Run safe read-only git diff (optionally scoped to one path).",
+			Description: "Read-only git diff (optional path or staged).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

@@ -126,39 +126,8 @@ type searchQuery struct {
 func (r *Registry) searchTools() []ToolDef {
 	return []ToolDef{
 		{
-			Name:        "search_files",
-			Description: "Search file contents for a literal text query across the project (skips node_modules/.git and binary files).",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"query": map[string]any{"type": "string"},
-					"path":  map[string]any{"type": "string"},
-				},
-				"required": []string{"query"},
-			},
-			ReadOnly: true,
-			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
-				a, err := decodeArgs[struct {
-					Query string `json:"query"`
-					Path  string `json:"path"`
-				}](raw)
-				if err != nil {
-					return "", err
-				}
-				cs := true
-				return r.runOneSearch(ctx, searchQuery{
-					Type:          "text",
-					Pattern:       a.Query,
-					Path:          a.Path,
-					CaseSensitive: &cs,
-					OutputMode:    "content",
-					MaxResults:    200,
-				})
-			},
-		},
-		{
 			Name:        "batch_search",
-			Description: "Preferred search tool. Run multiple parallel searches in one call (text, regex, glob, fuzzy, or read-only git). Supports contextLines (0-10), respects .gitignore via rg/fd when installed, and caps output size.",
+			Description: "Run parallel text/regex/glob/fuzzy/git searches with fileType, mtime sort, contextLines, and output budget.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

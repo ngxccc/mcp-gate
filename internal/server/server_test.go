@@ -249,7 +249,7 @@ func TestWorkspaceAdminAPIs(t *testing.T) {
 	}
 
 	// MCP tools/call without workspace now fails with isError=true
-	callBody := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_current_project","arguments":{}}}`
+	callBody := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_directory","arguments":{}}}`
 	reqCall := httptest.NewRequest(http.MethodPost, "/mcp/"+cfg.GetToken(), strings.NewReader(callBody))
 	reqCall.Host = "127.0.0.1:9494"
 	recCall := httptest.NewRecorder()

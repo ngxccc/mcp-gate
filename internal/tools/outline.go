@@ -124,7 +124,7 @@ func (r *Registry) outlineTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "quick_outline",
-			Description: "Extract fast symbol/section line numbers for one or more files (Go, TS/JS, Rust, Python, HTML, CSS, MD, JSON, YAML).",
+			Description: "Extract symbol/section line numbers (full or compact skeleton mode).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

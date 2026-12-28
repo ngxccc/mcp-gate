@@ -265,12 +265,12 @@ func (r *Registry) skillTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "list_skills",
-			Description: "List available read-only agent skills from configured global skillsDirs (ignores *.backup* and *.recovery* files). Returns name, description, triggerKeywords, category, and whether references/scripts exist.",
+			Description: "List read-only skills from global skillsDirs.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"query":    map[string]any{"type": "string", "description": "Optional case-insensitive filter across name, description, category, and triggerKeywords."},
-					"category": map[string]any{"type": "string", "description": "Optional exact category filter."},
+					"query":    map[string]any{"type": "string"},
+					"category": map[string]any{"type": "string"},
 				},
 			},
 			ReadOnly:    true,
@@ -314,12 +314,12 @@ func (r *Registry) skillTools() []ToolDef {
 		},
 		{
 			Name:        "read_skill",
-			Description: "Read a skill's SKILL.md (or a relative file under references/ or scripts/) from configured global skillsDirs. Strictly read-only and ignores *.backup*/*.recovery* files.",
+			Description: "Read a skill's SKILL.md or relative reference/script file.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"name":      map[string]any{"type": "string", "description": "Skill name returned by list_skills."},
-					"file":      map[string]any{"type": "string", "description": "Optional relative path inside the skill folder (default: SKILL.md)."},
+					"name":      map[string]any{"type": "string"},
+					"file":      map[string]any{"type": "string"},
 					"startLine": map[string]any{"type": "integer"},
 					"endLine":   map[string]any{"type": "integer"},
 					"maxChars":  map[string]any{"type": "integer"},

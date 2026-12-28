@@ -11,7 +11,7 @@ func (r *Registry) networkTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "fetch_url",
-			Description: "Fetch a public https:// URL with fail-closed DNS check, IP pinning, and redirect validation (max 300 KB).",
+			Description: "Fetch a public https:// URL (SSRF-safe, max 300 KB).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

@@ -160,11 +160,11 @@ func (r *Registry) List() []ToolMeta {
 	}
 	var wsDesc string
 	if multiWS {
-		wsDesc = fmt.Sprintf("Target workspace name (required when multiple workspaces are registered). Available: %s. Call list_workspaces for full paths.", strings.Join(wsNames, ", "))
+		wsDesc = "Workspace: " + strings.Join(wsNames, " | ")
 	} else if len(wsNames) == 1 {
-		wsDesc = fmt.Sprintf("Optional workspace name (defaults to %q when only one workspace is registered).", wsNames[0])
+		wsDesc = fmt.Sprintf("Workspace (default: %s)", wsNames[0])
 	} else {
-		wsDesc = "Target workspace name."
+		wsDesc = "Workspace name"
 	}
 
 	out := make([]ToolMeta, 0, len(r.tools))
@@ -172,15 +172,15 @@ func (r *Registry) List() []ToolMeta {
 		if t.Name == "set_project" && !snap.SkipJail {
 			continue
 		}
+		if t.Shell && !snap.ShellEnabled {
+			continue
+		}
+		if t.Write && snap.ReadOnly {
+			continue
+		}
 		schema := t.InputSchema
 		if !t.NoWorkspace {
 			schema = withWorkspaceSchema(t.InputSchema, wsDesc, multiWS)
-		} else if t.Name == "list_jobs" {
-			filterDesc := "Optional workspace name filter."
-			if len(wsNames) > 0 {
-				filterDesc = fmt.Sprintf("Optional workspace name filter. Available: %s.", strings.Join(wsNames, ", "))
-			}
-			schema = withWorkspaceSchema(t.InputSchema, filterDesc, false)
 		}
 		out = append(out, ToolMeta{
 			Name:        t.Name,
@@ -304,14 +304,6 @@ func (r *Registry) Call(ctx context.Context, name string, rawArgs json.RawMessag
 		}
 		wsName = ws.Name
 		ctx = WithWorkspace(ctx, ws)
-	} else if name == "list_jobs" && reqWS != "" {
-		ws, err := r.cfg.ResolveWorkspace(reqWS)
-		if err != nil {
-			r.record(name, reqWS, false, 0, 0, reqBytes, 0, false, truncateRunes(err.Error(), 160))
-			return "", err
-		}
-		wsName = ws.Name
-		ctx = WithWorkspace(ctx, ws)
 	}
 
 	metrics := &callMetrics{}
@@ -344,16 +336,12 @@ func summarizeCallArgs(name string, raw json.RawMessage) string {
 		return ""
 	}
 	switch name {
-	case "read_file", "write_file", "edit_file", "list_directory", "get_file_info", "delete_file", "set_project":
+	case "read_file", "list_directory", "get_file_info", "delete_file", "set_project":
 		return str("path")
 	case "move_file":
 		return str("from") + " -> " + str("to")
-	case "read_files", "quick_outline":
+	case "quick_outline":
 		if arr, ok := m["paths"].([]any); ok {
-			return fmt.Sprintf("%d file(s)", len(arr))
-		}
-	case "write_files":
-		if arr, ok := m["files"].([]any); ok {
 			return fmt.Sprintf("%d file(s)", len(arr))
 		}
 	case "apply_edits":
@@ -380,16 +368,21 @@ func summarizeCallArgs(name string, raw json.RawMessage) string {
 		if arr, ok := m["queries"].([]any); ok {
 			return fmt.Sprintf("%d query(s)", len(arr))
 		}
-	case "search_files":
-		return fmt.Sprintf("%q", truncateRunes(str("query"), 40))
-	case "execute_command", "start_job":
+	case "execute_command":
 		return truncateRunes(str("command"), 60)
+	case "manage_job":
+		act := str("action")
+		if id := str("id"); id != "" {
+			return act + " " + id
+		}
+		if cmd := str("command"); cmd != "" {
+			return act + " " + truncateRunes(cmd, 50)
+		}
+		return act
 	case "run_checks":
 		if arr, ok := m["commands"].([]any); ok {
 			return fmt.Sprintf("%d check(s)", len(arr))
 		}
-	case "job_status", "stop_job":
-		return str("id")
 	case "fetch_url":
 		return truncateRunes(str("url"), 60)
 	case "git_diff":
@@ -524,7 +517,7 @@ func (r *Registry) miscTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "list_workspaces",
-			Description: "List all registered project workspaces (name and path) and whether the workspace parameter is required on tool calls.",
+			Description: "List registered workspaces (name and path).",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 			ReadOnly:    true,
 			NoWorkspace: true,
@@ -539,21 +532,8 @@ func (r *Registry) miscTools() []ToolDef {
 			},
 		},
 		{
-			Name:        "get_current_project",
-			Description: "Return the resolved project workspace folder.",
-			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
-			ReadOnly:    true,
-			Run: func(ctx context.Context, _ json.RawMessage) (string, error) {
-				ws, err := r.workspaceOf(ctx)
-				if err != nil {
-					return "", err
-				}
-				return ws.Path, nil
-			},
-		},
-		{
 			Name:        "set_project",
-			Description: "Switch or register a project folder (only available when folder jail is disabled).",
+			Description: "Switch project folder (requires folder jail disabled).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
