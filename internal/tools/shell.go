@@ -328,7 +328,7 @@ func (r *Registry) shellTools() []ToolDef {
 				if out == "" {
 					out = "(no output)"
 				}
-				return truncateBytesCtx(ctx, fmt.Sprintf("Exit code: %d (%dms)\n\n%s", res.ExitCode, res.MS, out), 32000), nil
+				return foldHeadTailCtx(ctx, fmt.Sprintf("Exit code: %d (%dms)\n\n%s", res.ExitCode, res.MS, out), DefaultInlineBytes, 0.25), nil
 			},
 		},
 		{
@@ -352,6 +352,7 @@ func (r *Registry) shellTools() []ToolDef {
 					"outputMode":  map[string]any{"type": "string", "enum": []string{"compact", "full"}},
 					"concurrency": map[string]any{"type": "integer"},
 					"maxChars":    map[string]any{"type": "integer"},
+					"spill":       map[string]any{"type": "boolean"},
 				},
 				"required": []string{"commands"},
 			},
@@ -367,6 +368,7 @@ func (r *Registry) shellTools() []ToolDef {
 					OutputMode  string `json:"outputMode"`
 					Concurrency int    `json:"concurrency"`
 					MaxChars    int    `json:"maxChars"`
+					Spill       bool   `json:"spill"`
 				}](raw)
 				if err != nil {
 					return "", err
@@ -386,7 +388,20 @@ func (r *Registry) shellTools() []ToolDef {
 				}
 				budget := a.MaxChars
 				if budget <= 0 {
-					budget = 8000
+					budget = DefaultInlineBytes
+				}
+				if budget < 256 {
+					budget = 256
+				}
+				if budget > MaxInlineOverride {
+					budget = MaxInlineOverride
+				}
+				perCmdBudget := (budget - 128*len(a.Commands)) / len(a.Commands)
+				if perCmdBudget < 600 {
+					perCmdBudget = 600
+				}
+				if perCmdBudget > 2500 {
+					perCmdBudget = 2500
 				}
 				results := make([]string, len(a.Commands))
 				var wg sync.WaitGroup
@@ -421,11 +436,18 @@ func (r *Registry) shellTools() []ToolDef {
 						if body == "" {
 							body = "(no output)"
 						}
-						results[idx] = fmt.Sprintf("%s %s (%dms)\n%s", label, name, res.MS, truncateBytesCtx(ctx, body, 2500))
+						results[idx] = fmt.Sprintf("%s %s (%dms)\n%s", label, name, res.MS, foldHeadTailCtx(ctx, body, perCmdBudget, 0.25))
 					}(i, c.Name, c.Command, c.TimeoutSec)
 				}
 				wg.Wait()
-				return truncateBytesCtx(ctx, strings.Join(results, "\n\n"), budget), nil
+				return applyInlineBudget(ctx, r, strings.Join(results, "\n\n"), budgetOpts{
+					maxBytes:     budget,
+					headTail:     true,
+					headRatio:    0.25,
+					spill:        a.Spill,
+					spillTag:     "run_checks",
+					recoveryHint: "pass maxChars or spill:true",
+				}), nil
 			},
 		},
 		{

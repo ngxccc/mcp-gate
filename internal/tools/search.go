@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -23,11 +24,99 @@ var skipDirs = map[string]bool{
 	"build": true, "__pycache__": true, "target": true, ".venv": true,
 }
 
+var validFileTypeRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,16}$`)
+
+var fileTypeExtMap = map[string][]string{
+	"go":     {".go"},
+	"ts":     {".ts", ".tsx", ".mts", ".cts"},
+	"js":     {".js", ".jsx", ".mjs", ".cjs"},
+	"py":     {".py", ".pyi"},
+	"rs":     {".rs"},
+	"rust":   {".rs"},
+	"md":     {".md", ".markdown"},
+	"json":   {".json"},
+	"yaml":   {".yaml", ".yml"},
+	"yml":    {".yaml", ".yml"},
+	"html":   {".html", ".htm"},
+	"css":    {".css"},
+	"scss":   {".scss", ".sass"},
+	"sh":     {".sh", ".bash", ".zsh"},
+	"sql":    {".sql"},
+	"toml":   {".toml"},
+	"xml":    {".xml"},
+	"c":      {".c", ".h"},
+	"cpp":    {".cpp", ".cc", ".cxx", ".hpp", ".hh", ".h"},
+	"java":   {".java"},
+	"kt":     {".kt", ".kts"},
+	"rb":     {".rb"},
+	"php":    {".php"},
+	"swift":  {".swift"},
+	"vue":    {".vue"},
+	"svelte": {".svelte"},
+}
+
+func resolveFileTypeExts(ft string) ([]string, error) {
+	ft = strings.TrimSpace(ft)
+	if ft == "" {
+		return nil, nil
+	}
+	if !validFileTypeRe.MatchString(ft) {
+		return nil, fmt.Errorf("invalid fileType %q (must match [a-zA-Z0-9_-]{1,16})", ft)
+	}
+	low := strings.ToLower(ft)
+	if exts, ok := fileTypeExtMap[low]; ok {
+		return exts, nil
+	}
+	return []string{"." + low}, nil
+}
+
+func matchesFileType(rel string, exts []string) bool {
+	if len(exts) == 0 {
+		return true
+	}
+	ext := strings.ToLower(filepath.Ext(rel))
+	for _, want := range exts {
+		if ext == want {
+			return true
+		}
+	}
+	return false
+}
+
+func sortFilesByMtimeDesc(files []string) {
+	type fileMtime struct {
+		path string
+		mod  time.Time
+	}
+	items := make([]fileMtime, len(files))
+	for i, f := range files {
+		var mod time.Time
+		if info, err := os.Stat(f); err == nil {
+			mod = info.ModTime()
+		}
+		items[i] = fileMtime{path: f, mod: mod}
+	}
+	slices.SortFunc(items, func(a, b fileMtime) int {
+		if a.mod.After(b.mod) {
+			return -1
+		}
+		if a.mod.Before(b.mod) {
+			return 1
+		}
+		return strings.Compare(a.path, b.path)
+	})
+	for i, it := range items {
+		files[i] = it.path
+	}
+}
+
 type searchQuery struct {
 	Type          string `json:"type"` // text | regex | glob | fuzzy | git
 	Pattern       string `json:"pattern"`
 	Path          string `json:"path"`
 	Glob          string `json:"glob"`
+	FileType      string `json:"fileType"`
+	SortBy        string `json:"sortBy"` // path | mtime
 	CaseSensitive *bool  `json:"caseSensitive"`
 	ContextLines  int    `json:"contextLines"`
 	OutputMode    string `json:"outputMode"` // content | files_with_matches | count
@@ -82,6 +171,8 @@ func (r *Registry) searchTools() []ToolDef {
 								"pattern":       map[string]any{"type": "string"},
 								"path":          map[string]any{"type": "string"},
 								"glob":          map[string]any{"type": "string"},
+								"fileType":      map[string]any{"type": "string"},
+								"sortBy":        map[string]any{"type": "string", "enum": []string{"path", "mtime"}},
 								"caseSensitive": map[string]any{"type": "boolean"},
 								"contextLines":  map[string]any{"type": "integer"},
 								"outputMode":    map[string]any{"type": "string", "enum": []string{"content", "files_with_matches", "count"}},
@@ -91,6 +182,7 @@ func (r *Registry) searchTools() []ToolDef {
 						},
 					},
 					"maxChars": map[string]any{"type": "integer"},
+					"spill":    map[string]any{"type": "boolean"},
 				},
 				"required": []string{"queries"},
 			},
@@ -99,6 +191,7 @@ func (r *Registry) searchTools() []ToolDef {
 				a, err := decodeArgs[struct {
 					Queries  []searchQuery `json:"queries"`
 					MaxChars int           `json:"maxChars"`
+					Spill    bool          `json:"spill"`
 				}](raw)
 				if err != nil {
 					return "", err
@@ -111,10 +204,10 @@ func (r *Registry) searchTools() []ToolDef {
 				}
 				budget := a.MaxChars
 				if budget <= 0 {
-					budget = DefaultSliceBytes
+					budget = DefaultInlineBytes
 				}
-				if budget > 20000 {
-					budget = 20000
+				if budget > MaxInlineOverride {
+					budget = MaxInlineOverride
 				}
 
 				results := make([]string, len(a.Queries))
@@ -135,7 +228,12 @@ func (r *Registry) searchTools() []ToolDef {
 					}(i, q)
 				}
 				wg.Wait()
-				return truncateBytesCtx(ctx, strings.Join(results, "\n\n"), budget), nil
+				return applyInlineBudget(ctx, r, strings.Join(results, "\n\n"), budgetOpts{
+					maxBytes:     budget,
+					spill:        a.Spill,
+					spillTag:     "batch_search",
+					recoveryHint: "narrow queries or pass spill:true",
+				}), nil
 			},
 		},
 	}
@@ -154,6 +252,14 @@ func (r *Registry) runOneSearch(ctx context.Context, q searchQuery) (string, err
 		caseSensitive = *q.CaseSensitive
 	}
 
+	if q.SortBy != "" && q.SortBy != "path" && q.SortBy != "mtime" {
+		return "", fmt.Errorf("unknown sortBy %q (expected path or mtime)", q.SortBy)
+	}
+	exts, err := resolveFileTypeExts(q.FileType)
+	if err != nil {
+		return "", err
+	}
+
 	switch q.Type {
 	case "git":
 		return r.runReadOnlyGitQuery(ctx, q.Pattern)
@@ -162,28 +268,28 @@ func (r *Registry) runOneSearch(ctx context.Context, q searchQuery) (string, err
 		if err != nil {
 			return "", err
 		}
-		return r.runGlobSearch(ctx, base, q.Pattern, maxRes)
+		return r.runGlobSearch(ctx, base, q.Pattern, exts, q.SortBy, maxRes)
 	case "fuzzy":
 		base, _, err := r.resolve(ctx, q.Path)
 		if err != nil {
 			return "", err
 		}
-		return r.runFuzzySearch(ctx, base, q.Pattern, maxRes)
+		return r.runFuzzySearch(ctx, base, q.Pattern, exts, maxRes)
 	case "text", "regex":
 		base, _, err := r.resolve(ctx, q.Path)
 		if err != nil {
 			return "", err
 		}
 		if rgPath, err := exec.LookPath("rg"); err == nil {
-			return r.runRipgrep(ctx, rgPath, base, q, caseSensitive, maxRes)
+			return r.runRipgrep(ctx, rgPath, base, q, exts, caseSensitive, maxRes)
 		}
-		return r.runGoSearch(ctx, base, q, caseSensitive, maxRes)
+		return r.runGoSearch(ctx, base, q, exts, caseSensitive, maxRes)
 	default:
 		return "", fmt.Errorf("unknown search type %q (expected text, regex, glob, fuzzy, or git)", q.Type)
 	}
 }
 
-func (r *Registry) runRipgrep(ctx context.Context, rgPath, base string, q searchQuery, caseSensitive bool, maxRes int) (string, error) {
+func (r *Registry) runRipgrep(ctx context.Context, rgPath, base string, q searchQuery, exts []string, caseSensitive bool, maxRes int) (string, error) {
 	ws, err := r.workspaceOf(ctx)
 	if err != nil {
 		return "", err
@@ -205,6 +311,12 @@ func (r *Registry) runRipgrep(ctx context.Context, rgPath, base string, q search
 	}
 	if q.Glob != "" {
 		args = append(args, "--glob", q.Glob)
+	}
+	for _, ext := range exts {
+		args = append(args, "--glob", "*"+ext)
+	}
+	if q.SortBy == "mtime" {
+		args = append(args, "--sortr=modified")
 	}
 	if q.ContextLines > 0 && q.OutputMode != "files_with_matches" && q.OutputMode != "count" {
 		cl := q.ContextLines
@@ -252,7 +364,7 @@ func (r *Registry) runRipgrep(ctx context.Context, rgPath, base string, q search
 	return strings.Join(out, "\n"), nil
 }
 
-func (r *Registry) runGoSearch(ctx context.Context, base string, q searchQuery, caseSensitive bool, maxRes int) (string, error) {
+func (r *Registry) runGoSearch(ctx context.Context, base string, q searchQuery, exts []string, caseSensitive bool, maxRes int) (string, error) {
 	ws, err := r.workspaceOf(ctx)
 	if err != nil {
 		return "", err
@@ -274,9 +386,15 @@ func (r *Registry) runGoSearch(ctx context.Context, base string, q searchQuery, 
 		needle = strings.ToLower(needle)
 	}
 	files := listProjectFiles(ctx, base, 5000)
+	if q.SortBy == "mtime" {
+		sortFilesByMtimeDesc(files)
+	}
 	var hits []string
 	for _, f := range files {
 		rel := security.RelOf(ws.Path, f)
+		if !matchesFileType(rel, exts) {
+			continue
+		}
 		if q.Glob != "" && !matchGlob(rel, q.Glob) {
 			continue
 		}
@@ -350,15 +468,21 @@ func (r *Registry) runGoSearch(ctx context.Context, base string, q searchQuery, 
 	return strings.Join(hits, "\n"), nil
 }
 
-func (r *Registry) runGlobSearch(ctx context.Context, base, pattern string, maxRes int) (string, error) {
+func (r *Registry) runGlobSearch(ctx context.Context, base, pattern string, exts []string, sortBy string, maxRes int) (string, error) {
 	ws, err := r.workspaceOf(ctx)
 	if err != nil {
 		return "", err
 	}
 	files := listProjectFiles(ctx, base, 10000)
+	if sortBy == "mtime" {
+		sortFilesByMtimeDesc(files)
+	}
 	var hits []string
 	for _, f := range files {
 		rel := security.RelOf(ws.Path, f)
+		if !matchesFileType(rel, exts) {
+			continue
+		}
 		if matchGlob(rel, pattern) || matchGlob(filepath.Base(rel), pattern) {
 			hits = append(hits, rel)
 			if len(hits) >= maxRes {
@@ -372,7 +496,7 @@ func (r *Registry) runGlobSearch(ctx context.Context, base, pattern string, maxR
 	return strings.Join(hits, "\n"), nil
 }
 
-func (r *Registry) runFuzzySearch(ctx context.Context, base, pattern string, maxRes int) (string, error) {
+func (r *Registry) runFuzzySearch(ctx context.Context, base, pattern string, exts []string, maxRes int) (string, error) {
 	ws, err := r.workspaceOf(ctx)
 	if err != nil {
 		return "", err
@@ -388,6 +512,9 @@ func (r *Registry) runFuzzySearch(ctx context.Context, base, pattern string, max
 	var matches []scored
 	for _, f := range listProjectFiles(ctx, base, 10000) {
 		rel := security.RelOf(ws.Path, f)
+		if !matchesFileType(rel, exts) {
+			continue
+		}
 		s := fuzzyScore(strings.ToLower(rel), strings.ToLower(filepath.Base(rel)), needle)
 		if s > 0 {
 			matches = append(matches, scored{rel: rel, score: s})

@@ -17,7 +17,7 @@ import (
 
 const (
 	MaxReadBytes      = 10 * 1024 * 1024
-	DefaultSliceBytes = 8500
+	DefaultSliceBytes = DefaultInlineBytes
 	MaxSliceBytes     = 46080
 )
 
@@ -123,6 +123,8 @@ func (r *Registry) fileTools() []ToolDef {
 					"path":      map[string]any{"type": "string"},
 					"startLine": map[string]any{"type": "integer"},
 					"endLine":   map[string]any{"type": "integer"},
+					"maxChars":  map[string]any{"type": "integer"},
+					"spill":     map[string]any{"type": "boolean"},
 				},
 				"required": []string{"path"},
 			},
@@ -132,6 +134,8 @@ func (r *Registry) fileTools() []ToolDef {
 					Path      string `json:"path"`
 					StartLine int    `json:"startLine"`
 					EndLine   int    `json:"endLine"`
+					MaxChars  int    `json:"maxChars"`
+					Spill     bool   `json:"spill"`
 				}](raw)
 				if err != nil {
 					return "", err
@@ -144,9 +148,21 @@ func (r *Registry) fileTools() []ToolDef {
 				if err != nil {
 					return "", err
 				}
+				budget := a.MaxChars
+				if budget <= 0 {
+					budget = DefaultInlineBytes
+				}
+				if budget > MaxSliceBytes {
+					budget = MaxSliceBytes
+				}
 				body, s, e, total := formatLines(text, a.StartLine, a.EndLine)
 				header := fmt.Sprintf("File: %s (lines %d-%d of %d)\n\n", rel, s, e, total)
-				return truncateBytesCtx(ctx, header+body, MaxSliceBytes), nil
+				return applyInlineBudget(ctx, r, header+body, budgetOpts{
+					maxBytes:     budget,
+					spill:        a.Spill,
+					spillTag:     "read_file",
+					recoveryHint: "pass startLine/endLine, maxChars, or spill:true",
+				}), nil
 			},
 		},
 		{
@@ -155,17 +171,28 @@ func (r *Registry) fileTools() []ToolDef {
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"paths": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"paths":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"maxChars": map[string]any{"type": "integer"},
+					"spill":    map[string]any{"type": "boolean"},
 				},
 				"required": []string{"paths"},
 			},
 			ReadOnly: true,
 			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
 				a, err := decodeArgs[struct {
-					Paths []string `json:"paths"`
+					Paths    []string `json:"paths"`
+					MaxChars int      `json:"maxChars"`
+					Spill    bool     `json:"spill"`
 				}](raw)
 				if err != nil {
 					return "", err
+				}
+				budget := a.MaxChars
+				if budget <= 0 {
+					budget = DefaultInlineBytes
+				}
+				if budget > MaxSliceBytes {
+					budget = MaxSliceBytes
 				}
 				var b strings.Builder
 				for i, p := range a.Paths {
@@ -184,17 +211,22 @@ func (r *Registry) fileTools() []ToolDef {
 					}
 					fmt.Fprintf(&b, "===== %s =====\n%s", rel, text)
 				}
-				return truncateBytesCtx(ctx, b.String(), MaxSliceBytes), nil
+				return applyInlineBudget(ctx, r, b.String(), budgetOpts{
+					maxBytes:     budget,
+					spill:        a.Spill,
+					spillTag:     "read_files",
+					recoveryHint: "use read_slices, maxChars, or spill:true",
+				}), nil
 			},
 		},
 		{
 			Name:        "read_slices",
-			Description: "Batch symbol outlines and small line-range slices across multiple files in one call (agy-fast style).",
+			Description: "Batch symbol outlines, symbol lookups (path::Symbol), and small line-range slices across multiple files in one call (agy-fast style).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"outlines":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-					"lineRanges": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Entries formatted as path:start-end,s2-e2"},
+					"lineRanges": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Entries formatted as path:start-end,s2-e2 or path::Sym1,Sym2"},
 					"slices": map[string]any{
 						"type": "array",
 						"items": map[string]any{
@@ -207,6 +239,7 @@ func (r *Registry) fileTools() []ToolDef {
 						},
 					},
 					"maxChars": map[string]any{"type": "integer"},
+					"spill":    map[string]any{"type": "boolean"},
 				},
 			},
 			ReadOnly: true,
@@ -215,20 +248,21 @@ func (r *Registry) fileTools() []ToolDef {
 					Outlines   []string `json:"outlines"`
 					LineRanges []string `json:"lineRanges"`
 					Slices     []struct {
-						Path   string     `json:"path"`
-						Ranges [][2]int   `json:"ranges"`
+						Path   string   `json:"path"`
+						Ranges [][2]int `json:"ranges"`
 					} `json:"slices"`
-					MaxChars int `json:"maxChars"`
+					MaxChars int  `json:"maxChars"`
+					Spill    bool `json:"spill"`
 				}](raw)
 				if err != nil {
 					return "", err
 				}
 				budget := a.MaxChars
 				if budget <= 0 {
-					budget = DefaultSliceBytes
+					budget = DefaultInlineBytes
 				}
-				if budget > 20000 {
-					budget = 20000
+				if budget > MaxInlineOverride {
+					budget = MaxInlineOverride
 				}
 				var b strings.Builder
 				for _, p := range a.Outlines {
@@ -253,6 +287,43 @@ func (r *Registry) fileTools() []ToolDef {
 					all = append(all, reqSlice{path: s.Path, ranges: s.Ranges})
 				}
 				for _, spec := range a.LineRanges {
+					if symPath, symNames, ok := parseSymbolSpec(spec); ok {
+						abs, rel, err := r.resolve(ctx, symPath)
+						if err != nil {
+							fmt.Fprintf(&b, "### Symbol: %s\n[error] %s\n\n", spec, err.Error())
+							continue
+						}
+						text, err := readTextFile(abs)
+						if err != nil {
+							fmt.Fprintf(&b, "### Symbol: %s\n[error] %s\n\n", rel, err.Error())
+							continue
+						}
+						spans := extractSymbols(rel, text)
+						for _, sym := range symNames {
+							matches, suggestions := resolveSymbol(spans, sym)
+							if len(matches) == 0 {
+								if len(suggestions) > 0 {
+									fmt.Fprintf(&b, "### %s::%s\n[error] symbol not found (did you mean: %s)\n\n", rel, sym, strings.Join(suggestions, ", "))
+								} else {
+									fmt.Fprintf(&b, "### %s::%s\n[error] symbol not found\n\n", rel, sym)
+								}
+								continue
+							}
+							if len(matches) > 3 {
+								var cands []string
+								for _, m := range matches {
+									cands = append(cands, fmt.Sprintf("%s@%d-%d", m.QualName, m.StartLine, m.EndLine))
+								}
+								fmt.Fprintf(&b, "### %s::%s\n[ambiguous] matched %d symbols: %s\n\n", rel, sym, len(matches), strings.Join(cands, ", "))
+								continue
+							}
+							for _, m := range matches {
+								body, st, en, total := formatLines(text, m.StartLine, m.EndLine)
+								fmt.Fprintf(&b, "### %s::%s (L%d-%d of %d)\n%s\n\n", rel, m.QualName, st, en, total, body)
+							}
+						}
+						continue
+					}
 					p, ranges, err := parseLineRangeSpec(spec)
 					if err != nil {
 						fmt.Fprintf(&b, "### Slice: %s\n[error] %s\n\n", spec, err.Error())
@@ -280,7 +351,12 @@ func (r *Registry) fileTools() []ToolDef {
 				if out == "" {
 					out = "(no outlines or slices requested)"
 				}
-				return truncateBytesCtx(ctx, out, budget), nil
+				return applyInlineBudget(ctx, r, out, budgetOpts{
+					maxBytes:     budget,
+					spill:        a.Spill,
+					spillTag:     "read_slices",
+					recoveryHint: "narrow ranges or pass spill:true",
+				}), nil
 			},
 		},
 		{
@@ -805,7 +881,7 @@ func (r *Registry) runApplyEdits(ctx context.Context, raw json.RawMessage) (stri
 			if err != nil {
 				report = append(report, fmt.Sprintf("VERIFY ERROR: %v", err))
 			} else {
-				report = append(report, fmt.Sprintf("VERIFY (exit %d):\n%s", res.ExitCode, truncateBytesCtx(ctx, res.Output, 4000)))
+				report = append(report, fmt.Sprintf("VERIFY (exit %d):\n%s", res.ExitCode, foldHeadTailCtx(ctx, res.Output, 4000, 0.25)))
 			}
 		}
 	}

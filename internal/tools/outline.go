@@ -129,6 +129,7 @@ func (r *Registry) outlineTools() []ToolDef {
 				"type": "object",
 				"properties": map[string]any{
 					"paths":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"mode":     map[string]any{"type": "string", "enum": []string{"full", "skeleton"}},
 					"maxChars": map[string]any{"type": "integer"},
 				},
 				"required": []string{"paths"},
@@ -137,6 +138,7 @@ func (r *Registry) outlineTools() []ToolDef {
 			Run: func(ctx context.Context, raw json.RawMessage) (string, error) {
 				a, err := decodeArgs[struct {
 					Paths    []string `json:"paths"`
+					Mode     string   `json:"mode"`
 					MaxChars int      `json:"maxChars"`
 				}](raw)
 				if err != nil {
@@ -144,10 +146,10 @@ func (r *Registry) outlineTools() []ToolDef {
 				}
 				budget := a.MaxChars
 				if budget <= 0 {
-					budget = 8500
+					budget = DefaultInlineBytes
 				}
-				if budget > 20000 {
-					budget = 20000
+				if budget > MaxInlineOverride {
+					budget = MaxInlineOverride
 				}
 				var b strings.Builder
 				for _, p := range a.Paths {
@@ -161,9 +163,16 @@ func (r *Registry) outlineTools() []ToolDef {
 						fmt.Fprintf(&b, "### %s\n[error] %s\n\n", rel, err.Error())
 						continue
 					}
-					fmt.Fprintf(&b, "### %s\n%s\n\n", rel, buildOutline(rel, text))
+					if a.Mode == "skeleton" {
+						fmt.Fprintf(&b, "### %s\n%s\n\n", rel, buildSkeletonOutline(rel, text))
+					} else {
+						fmt.Fprintf(&b, "### %s\n%s\n\n", rel, buildOutline(rel, text))
+					}
 				}
-				return truncateBytesCtx(ctx, strings.TrimSpace(b.String()), budget), nil
+				return applyInlineBudget(ctx, r, strings.TrimSpace(b.String()), budgetOpts{
+					maxBytes:     budget,
+					recoveryHint: "use mode:skeleton or fewer paths",
+				}), nil
 			},
 		},
 	}
