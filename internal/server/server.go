@@ -38,6 +38,7 @@ type Server struct {
 	mu          sync.Mutex
 	sseSessions map[string]*sseSession
 	mcpSessions map[string]time.Time
+	inFlight    map[string]context.CancelFunc
 }
 
 func New(cfg *config.State, reg *tools.Registry, oauth *security.OAuthStore, tun *tunnel.Manager) *Server {
@@ -49,6 +50,7 @@ func New(cfg *config.State, reg *tools.Registry, oauth *security.OAuthStore, tun
 		startedAt:   time.Now(),
 		sseSessions: make(map[string]*sseSession),
 		mcpSessions: make(map[string]time.Time),
+		inFlight:    make(map[string]context.CancelFunc),
 	}
 }
 
@@ -889,6 +891,15 @@ func (s *Server) handleRPC(ctx context.Context, baseURL string, msg rpcMsg) map[
 		})
 	case "notifications/initialized":
 		return nil
+	case "notifications/cancelled":
+		var p struct {
+			RequestID json.RawMessage `json:"requestId"`
+			Reason    string          `json:"reason"`
+		}
+		if err := json.Unmarshal(msg.Params, &p); err == nil {
+			s.cancelInFlight(p.RequestID)
+		}
+		return nil
 	case "ping":
 		return reply(map[string]any{})
 	case "resources/list":
@@ -996,7 +1007,9 @@ func (s *Server) handleRPC(ctx context.Context, baseURL string, msg rpcMsg) map[
 				"isError": true,
 			})
 		}
-		text, err := s.tools.Call(ctx, p.Name, p.Arguments)
+		callCtx, cleanup := s.trackInFlight(ctx, msg.ID)
+		defer cleanup()
+		text, err := s.tools.Call(callCtx, p.Name, p.Arguments)
 		if err != nil {
 			return reply(map[string]any{
 				"content": []map[string]any{{"type": "text", "text": "Error: " + err.Error()}},
@@ -1013,6 +1026,46 @@ func (s *Server) handleRPC(ctx context.Context, baseURL string, msg rpcMsg) map[
 		}
 		return fail(-32601, "Method not found: "+msg.Method)
 	}
+}
+
+func normalizeRPCID(id json.RawMessage) string {
+	trimmed := strings.TrimSpace(string(id))
+	if trimmed == "" || trimmed == "null" {
+		return ""
+	}
+	return trimmed
+}
+
+func (s *Server) trackInFlight(ctx context.Context, id json.RawMessage) (context.Context, func()) {
+	key := normalizeRPCID(id)
+	if key == "" {
+		return ctx, func() {}
+	}
+	cctx, cancel := context.WithCancel(ctx)
+	s.mu.Lock()
+	s.inFlight[key] = cancel
+	s.mu.Unlock()
+	return cctx, func() {
+		s.mu.Lock()
+		delete(s.inFlight, key)
+		s.mu.Unlock()
+		cancel()
+	}
+}
+
+func (s *Server) cancelInFlight(id json.RawMessage) bool {
+	key := normalizeRPCID(id)
+	if key == "" {
+		return false
+	}
+	s.mu.Lock()
+	cancel := s.inFlight[key]
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+		return true
+	}
+	return false
 }
 
 func (s *Server) handleConvenienceCall(w http.ResponseWriter, r *http.Request) {

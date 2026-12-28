@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"mcp-gate/internal/config"
 	"mcp-gate/internal/security"
@@ -550,4 +552,32 @@ func TestDashboardTelemetryAndRecentCallsUI(t *testing.T) {
 
 func osMkdirAndWrite(path, content string) error {
 	return config.WriteFileAtomic(path, []byte(content), 0o644)
+}
+
+func TestNotificationsCancelledAbortsInFlight(t *testing.T) {
+	srv, _ := newTestServer(t)
+
+	ctx, cleanup := srv.trackInFlight(context.Background(), json.RawMessage(`42`))
+	defer cleanup()
+
+	select {
+	case <-ctx.Done():
+		t.Fatal("context should not be cancelled yet")
+	default:
+	}
+
+	out := srv.handleRPC(context.Background(), "http://127.0.0.1:9494", rpcMsg{
+		JSONRPC: "2.0",
+		Method:  "notifications/cancelled",
+		Params:  json.RawMessage(`{"requestId":42,"reason":"user aborted"}`),
+	})
+	if out != nil {
+		t.Fatalf("notification should return nil, got %+v", out)
+	}
+
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("expected in-flight context to be cancelled")
+	}
 }
