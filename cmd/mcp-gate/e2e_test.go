@@ -188,6 +188,26 @@ describe('authenticate', () => {
 			t.Fatalf("expected 3 JSON-RPC responses, got %d:\n%s", len(lines), strings.Join(lines, "\n"))
 		}
 
+		// Index responses by JSON-RPC id because stdio dispatches requests concurrently.
+		byID := make(map[int]string, len(lines))
+		for _, line := range lines {
+			var env struct {
+				ID int `json:"id"`
+			}
+			if err := json.Unmarshal([]byte(line), &env); err != nil {
+				t.Fatalf("unmarshal rpc envelope: %v\nline=%s", err, line)
+			}
+			byID[env.ID] = line
+		}
+		listLine, ok := byID[2]
+		if !ok {
+			t.Fatalf("missing tools/list response (id=2):\n%s", strings.Join(lines, "\n"))
+		}
+		callLine, ok := byID[3]
+		if !ok {
+			t.Fatalf("missing tools/call response (id=3):\n%s", strings.Join(lines, "\n"))
+		}
+
 		// Check tools/list payload size and tool count.
 		var listResp struct {
 			ID     int `json:"id"`
@@ -197,23 +217,26 @@ describe('authenticate', () => {
 				} `json:"tools"`
 			} `json:"result"`
 		}
-		if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil {
+		if err := json.Unmarshal([]byte(listLine), &listResp); err != nil {
 			t.Fatalf("unmarshal tools/list: %v", err)
 		}
 		expectedFastTools := 7
 		if _, err := exec.LookPath("ast-grep"); err == nil {
 			expectedFastTools = 8
-		} else if _, err := exec.LookPath("sg"); err == nil {
-			expectedFastTools = 8
+		} else if sgPath, err := exec.LookPath("sg"); err == nil {
+			if out, verr := exec.Command(sgPath, "--version").CombinedOutput(); verr == nil &&
+				strings.Contains(strings.ToLower(string(out)), "ast-grep") {
+				expectedFastTools = 8
+			}
 		}
 		if len(listResp.Result.Tools) != expectedFastTools {
-			t.Fatalf("expected %d fast-profile tools, got %d", expectedFastTools, len(listResp.Result.Tools))
+			t.Fatalf("expected %d fast-profile tools, got %d (raw=%s)", expectedFastTools, len(listResp.Result.Tools), listLine)
 		}
-		if len(lines[1]) > 6*1024 {
-			t.Fatalf("stdio fast tools/list response %d B exceeds 6 KB", len(lines[1]))
+		if len(listLine) > 6*1024 {
+			t.Fatalf("stdio fast tools/list response %d B exceeds 6 KB", len(listLine))
 		}
-		if !strings.Contains(lines[2], "src/jwt.ts:1") {
-			t.Fatalf("expected verifyJwt definition in tools/call response, got:\n%s", lines[2])
+		if !strings.Contains(callLine, "src/jwt.ts:1") {
+			t.Fatalf("expected verifyJwt definition in tools/call response, got:\n%s", callLine)
 		}
 	})
 
