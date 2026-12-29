@@ -137,6 +137,10 @@ type Registry struct {
 	skillsCache    []SkillMeta
 	skillsCacheAt  time.Time
 
+	listMu       sync.Mutex
+	listCacheKey string
+	listCache    []ToolMeta
+
 	lsp       *LSPManager
 	telemetry atomic.Pointer[TelemetryLogger]
 }
@@ -269,8 +273,38 @@ func (r *Registry) List() []ToolMeta {
 		wsDesc = "Workspace name"
 	}
 
+	var skills []SkillMeta
+	var availMask uint64
+	for i, t := range r.tools {
+		if t.Available != nil && t.Available() && i < 64 {
+			availMask |= 1 << i
+		}
+		if t.Name == "read_skill" {
+			skills = r.DiscoverSkills()
+		}
+	}
+	var keyBuf strings.Builder
+	fmt.Fprintf(&keyBuf, "%t|%t|%t|%t|%t|%d|%s", multiWS, r.allowAnyCwd, snap.SkipJail, snap.ShellEnabled, snap.ReadOnly, availMask, wsDesc)
+	for _, s := range skills {
+		keyBuf.WriteByte('|')
+		keyBuf.WriteString(s.Name)
+		if s.DisableModelInvocation {
+			keyBuf.WriteByte('!')
+		}
+	}
+	cacheKey := keyBuf.String()
+
+	r.listMu.Lock()
+	if r.listCacheKey == cacheKey && r.listCache != nil {
+		cached := make([]ToolMeta, len(r.listCache))
+		copy(cached, r.listCache)
+		r.listMu.Unlock()
+		return cached
+	}
+	r.listMu.Unlock()
+
 	out := make([]ToolMeta, 0, len(r.tools))
-	for _, t := range r.tools {
+	for i, t := range r.tools {
 		if !r.toolAllowed(t.Name) {
 			continue
 		}
@@ -283,8 +317,14 @@ func (r *Registry) List() []ToolMeta {
 		if t.Write && snap.ReadOnly {
 			continue
 		}
-		if t.Available != nil && !t.Available() {
-			continue
+		if t.Available != nil {
+			if i < 64 {
+				if availMask&(1<<i) == 0 {
+					continue
+				}
+			} else if !t.Available() {
+				continue
+			}
 		}
 		schema := t.InputSchema
 		desc := t.Description
@@ -295,10 +335,8 @@ func (r *Registry) List() []ToolMeta {
 				schema = withWorkspaceSchema(t.InputSchema, wsDesc, multiWS)
 			}
 		}
-		if t.Name == "read_skill" {
-			if skills := r.DiscoverSkills(); len(skills) > 0 {
-				schema, desc = withSkillEnumSchema(schema, desc, skills)
-			}
+		if t.Name == "read_skill" && len(skills) > 0 {
+			schema, desc = withSkillEnumSchema(schema, desc, skills)
 		}
 		out = append(out, ToolMeta{
 			Name:        t.Name,
@@ -311,6 +349,11 @@ func (r *Registry) List() []ToolMeta {
 			},
 		})
 	}
+	r.listMu.Lock()
+	r.listCacheKey = cacheKey
+	r.listCache = make([]ToolMeta, len(out))
+	copy(r.listCache, out)
+	r.listMu.Unlock()
 	return out
 }
 

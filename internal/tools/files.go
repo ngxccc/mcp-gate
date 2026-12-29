@@ -57,10 +57,25 @@ func formatLines(text string, startLine, endLine int) (string, int, int, int) {
 		endLine = startLine
 	}
 	var b strings.Builder
+	est := 0
 	for i := startLine; i <= endLine; i++ {
-		fmt.Fprintf(&b, "%4d | %s\n", i, lines[i-1])
+		est += len(lines[i-1]) + 8
 	}
-	return strings.TrimSuffix(b.String(), "\n"), startLine, endLine, total
+	b.Grow(est)
+	var numBuf [20]byte
+	for i := startLine; i <= endLine; i++ {
+		num := strconv.AppendInt(numBuf[:0], int64(i), 10)
+		for pad := len(num); pad < 4; pad++ {
+			b.WriteByte(' ')
+		}
+		b.Write(num)
+		b.WriteString(" | ")
+		b.WriteString(lines[i-1])
+		if i < endLine {
+			b.WriteByte('\n')
+		}
+	}
+	return b.String(), startLine, endLine, total
 }
 
 const defaultBareSliceMaxLines = 200
