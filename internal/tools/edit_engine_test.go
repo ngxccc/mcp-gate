@@ -255,3 +255,82 @@ func TestApplyHunksTier4TrimmedLineFallback(t *testing.T) {
 		t.Fatalf("expected ambiguity error for duplicate trimmed match, got: %v", err)
 	}
 }
+
+func TestApplyHunksTier5CollapsedWhitespace(t *testing.T) {
+	// Case A: Markdown table row with differing column alignment spaces.
+	md := "# Manual\n| #   | Rule                             | Status |\n| --- | -------------------------------- | ------ |\n| 11  | One bot checks all the others    | active |\n"
+	out, err := applyHunks(md, []editHunk{{
+		Target:      "| 11 | One bot checks all the others | active |",
+		Replacement: "| 11  | One bot checks all the others    | done   |",
+	}})
+	if err != nil {
+		t.Fatalf("tier 5 markdown table match failed: %v", err)
+	}
+	if !strings.Contains(out, "| 11  | One bot checks all the others    | done   |") {
+		t.Fatalf("unexpected markdown table output:\n%s", out)
+	}
+
+	// Case B: Aligned struct fields with differing internal spacing, preserving file indent.
+	goSrc := "type Cfg struct {\n\tHost    string\n\tTimeout int\n}\n"
+	outB, err := applyHunks(goSrc, []editHunk{{
+		Target:      "  Host string\n  Timeout int",
+		Replacement: "  Host    string\n  Timeout int\n  Retries int",
+	}})
+	if err != nil {
+		t.Fatalf("tier 5 aligned struct match failed: %v", err)
+	}
+	if !strings.Contains(outB, "\tHost    string\n\tTimeout int\n\tRetries int") {
+		t.Fatalf("expected tab indent preserved on tier 5 edit, got:\n%s", outB)
+	}
+
+	// Case C: Ambiguous collapsed-whitespace match must still fail closed with context.
+	dup := "func a() {\n\tx :=   1\n}\nfunc b() {\n\tx := 1\n}\n"
+	_, err = applyHunks(dup, []editHunk{{
+		Target:      "x  :=  1",
+		Replacement: "x := 2",
+	}})
+	if err == nil || !strings.Contains(err.Error(), "whitespace-collapsed target matched 2 times") {
+		t.Fatalf("expected ambiguity error for duplicate collapsed-ws match, got: %v", err)
+	}
+	if !strings.Contains(err.Error(), "func a()") || !strings.Contains(err.Error(), "func b()") {
+		t.Fatalf("expected per-hit context in ambiguity error, got:\n%v", err)
+	}
+}
+
+func TestApplyHunksMultiMatchContextAndDeepDiffDiagnostic(t *testing.T) {
+	// 1. Exact multi-match error includes enclosing context for each hit.
+	src := "func alpha() error {\n\treturn err\n}\n\nfunc beta() error {\n\treturn err\n}\n"
+	_, err := applyHunks(src, []editHunk{{
+		Target:      "\treturn err",
+		Replacement: "\treturn nil",
+	}})
+	if err == nil || !strings.Contains(err.Error(), "target matched 2 times") {
+		t.Fatalf("expected multi-match error, got: %v", err)
+	}
+	if !strings.Contains(err.Error(), `after "func alpha() error {"`) || !strings.Contains(err.Error(), `after "func beta() error {"`) {
+		t.Fatalf("expected enclosing context in multi-match error, got:\n%v", err)
+	}
+
+	// 2. Deep multi-line mismatch pinpoints the exact diverging line instead of stopping at line 3.
+	deep := strings.Join([]string{
+		"func run() {",
+		"\tstep1()",
+		"\tstep2()",
+		"\tstep3()",
+		"\tstep4()",
+		"\tactualStep5()",
+		"\tstep6()",
+		"}",
+	}, "\n") + "\n"
+	_, err = applyHunks(deep, []editHunk{{
+		Target:      "func run() {\n\tstep1()\n\tstep2()\n\tstep3()\n\tstep4()\n\tstaleStep5()\n\tstep6()\n}",
+		Replacement: "func run() {}",
+	}})
+	if err == nil {
+		t.Fatal("expected mismatch error")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "first diff at target line 6 vs file L6") || !strings.Contains(msg, "actualStep5()") {
+		t.Fatalf("expected deep-diff diagnostic centered on L6, got:\n%s", msg)
+	}
+}

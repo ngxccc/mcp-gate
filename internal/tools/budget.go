@@ -14,13 +14,29 @@ import (
 )
 
 const (
-	DefaultInlineBytes = 8800
-	MaxInlineOverride  = 20000
-	MaxSpillBytes      = 2 * 1024 * 1024
-	SpillTTL           = 30 * time.Minute
-	SpillMaxFiles      = 32
-	SpillDirRel        = ".mcp-gate/spill"
+	DefaultInlineBytes    = 8800
+	DefaultBatchSliceStep = 4400
+	DefaultBatchSliceCap  = 24000
+	MaxInlineOverride     = 32000
+	MaxSpillBytes         = 2 * 1024 * 1024
+	SpillTTL              = 30 * time.Minute
+	SpillMaxFiles         = 32
+	SpillDirRel           = ".mcp-gate/spill"
 )
+
+// defaultReadSlicesBudget scales the default inline budget for multi-item
+// read_slices batches so batching 2-6 files/ranges does not starve per-item
+// context, while keeping single-item calls at DefaultInlineBytes.
+func defaultReadSlicesBudget(itemCount int) int {
+	if itemCount <= 1 {
+		return DefaultInlineBytes
+	}
+	scaled := DefaultInlineBytes + (itemCount-1)*DefaultBatchSliceStep
+	if scaled > DefaultBatchSliceCap {
+		return DefaultBatchSliceCap
+	}
+	return scaled
+}
 
 type budgetOpts struct {
 	maxBytes     int

@@ -385,6 +385,62 @@ func TestReadSlicesNextRangeHint(t *testing.T) {
 	}
 }
 
+func TestReadSlicesBatchBudgetScaling(t *testing.T) {
+	cases := [][2]int{
+		{0, DefaultInlineBytes},
+		{1, DefaultInlineBytes},
+		{2, 13200},
+		{3, 17600},
+		{4, 22000},
+		{5, DefaultBatchSliceCap},
+		{10, DefaultBatchSliceCap},
+	}
+	for _, tc := range cases {
+		if got := defaultReadSlicesBudget(tc[0]); got != tc[1] {
+			t.Fatalf("defaultReadSlicesBudget(%d) = %d, want %d", tc[0], got, tc[1])
+		}
+	}
+
+	reg, _, dir := newTestRegistry(t)
+	ctx := context.Background()
+
+	// Create 3 files (~4.2 KB each -> ~12.6 KB total): exceeds single-item 8.8 KB
+	// default, but fits comfortably in the 3-item scaled default (17.6 KB).
+	for i := 1; i <= 3; i++ {
+		var b strings.Builder
+		for line := 1; line <= 80; line++ {
+			fmt.Fprintf(&b, "file%d_line_%03d_payload_0123456789abcdef0123456789\n", i, line)
+		}
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%d.txt", i)), []byte(b.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	out, err := reg.Call(ctx, "read_slices", json.RawMessage(`{"lineRanges":["f1.txt:1-80","f2.txt:1-80","f3.txt:1-80"]}`))
+	if err != nil {
+		t.Fatalf("read_slices batch failed: %v", err)
+	}
+	if strings.Contains(out, "[truncated") {
+		t.Fatalf("expected 3-item batch (~12.6 KB) not to truncate under scaled default budget (len=%d)", len(out))
+	}
+	if !strings.Contains(out, "file3_line_080_payload") {
+		t.Fatalf("expected final line of 3rd file in batch output")
+	}
+
+	// Explicit maxChars above the old 20 KB cap (up to MaxInlineOverride=32 KB) must be honored.
+	big := strings.Repeat("0123456789abcdef0123456789abcdef0123456789abcdef\n", 550) // ~26.9 KB
+	if err := os.WriteFile(filepath.Join(dir, "wide.txt"), []byte(big), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wideOut, err := reg.Call(ctx, "read_slices", json.RawMessage(`{"lineRanges":["wide.txt:1-550"],"maxChars":30000}`))
+	if err != nil {
+		t.Fatalf("read_slices maxChars=30000 failed: %v", err)
+	}
+	if len(wideOut) <= 20000 || len(wideOut) > 30000 {
+		t.Fatalf("expected maxChars=30000 to exceed old 20 KB cap and stay <=30 KB, got len=%d", len(wideOut))
+	}
+}
+
 func TestScrubbedEnvStripsSecrets(t *testing.T) {
 	base := []string{
 		"PATH=/usr/bin",

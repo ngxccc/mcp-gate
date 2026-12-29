@@ -210,9 +210,10 @@ func (r *Registry) fileTools() []ToolDef {
 				if err != nil {
 					return "", err
 				}
+				itemCount := len(a.Outlines) + len(a.LineRanges) + len(a.Slices)
 				budget := a.MaxChars
 				if budget <= 0 {
-					budget = DefaultInlineBytes
+					budget = defaultReadSlicesBudget(itemCount)
 				}
 				if budget > MaxInlineOverride {
 					budget = MaxInlineOverride

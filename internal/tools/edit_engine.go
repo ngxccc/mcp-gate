@@ -204,8 +204,8 @@ func resolveHunkSpans(content string, lines []string, offsets []int, h editHunk,
 	hits := findAllExact(content[winStart:winEnd], target, winStart)
 	if len(hits) > 0 {
 		if !h.ReplaceAll && len(hits) > 1 {
-			return nil, fmt.Errorf("hunk %d: target matched %d times at lines %s (add startLine/endLine or replaceAll: true)",
-				hunkNum, len(hits), formatHitLines(offsets, hits))
+			return nil, fmt.Errorf("hunk %d: target matched %d times at lines %s (add startLine/endLine or replaceAll: true)%s",
+				hunkNum, len(hits), formatHitLines(offsets, hits), formatHitContext(lines, offsets, hits))
 		}
 		out := make([]resolvedSpan, len(hits))
 		for i, hit := range hits {
@@ -264,8 +264,8 @@ func resolveHunkSpans(content string, lines []string, offsets []int, h editHunk,
 			for i, nh := range normHits {
 				hitPos[i] = [2]int{nh.start, nh.end}
 			}
-			return nil, fmt.Errorf("hunk %d: normalized target matched %d times at lines %s (narrow startLine/endLine)",
-				hunkNum, len(normHits), formatHitLines(offsets, hitPos))
+			return nil, fmt.Errorf("hunk %d: normalized target matched %d times at lines %s (narrow startLine/endLine)%s",
+				hunkNum, len(normHits), formatHitLines(offsets, hitPos), formatHitContext(lines, offsets, hitPos))
 		}
 
 		// Tier 4: Per-line trimmed-whitespace + confusable match (unique only).
@@ -281,8 +281,25 @@ func resolveHunkSpans(content string, lines []string, offsets []int, h editHunk,
 			for i, th := range trimHits {
 				hitPos[i] = [2]int{th.start, th.end}
 			}
-			return nil, fmt.Errorf("hunk %d: trimmed target matched %d times at lines %s (narrow startLine/endLine)",
-				hunkNum, len(trimHits), formatHitLines(offsets, hitPos))
+			return nil, fmt.Errorf("hunk %d: trimmed target matched %d times at lines %s (narrow startLine/endLine)%s",
+				hunkNum, len(trimHits), formatHitLines(offsets, hitPos), formatHitContext(lines, offsets, hitPos))
+		}
+
+		// Tier 5: Collapsed internal horizontal whitespace + confusable match (unique only).
+		// Handles Markdown table column padding and aligned struct/const assignments
+		// where internal spacing differs while every token sequence matches.
+		wsHits := findCollapsedWhitespaceLineBlock(content, lines, offsets, searchStartLine, searchEndLine, target, repl)
+		if len(wsHits) == 1 {
+			wsHits[0].hunkIdx = hunkNum
+			return wsHits, nil
+		}
+		if len(wsHits) > 1 {
+			hitPos := make([][2]int, len(wsHits))
+			for i, wh := range wsHits {
+				hitPos[i] = [2]int{wh.start, wh.end}
+			}
+			return nil, fmt.Errorf("hunk %d: whitespace-collapsed target matched %d times at lines %s (narrow startLine/endLine)%s",
+				hunkNum, len(wsHits), formatHitLines(offsets, hitPos), formatHitContext(lines, offsets, hitPos))
 		}
 	}
 
@@ -299,6 +316,58 @@ func formatHitLines(offsets []int, hits [][2]int) string {
 		parts = append(parts, fmt.Sprintf("+%d more", len(hits)-5))
 	}
 	return strings.Join(parts, ", ")
+}
+
+func formatHitContext(lines []string, offsets []int, hits [][2]int) string {
+	limit := min(len(hits), 4)
+	if limit == 0 || len(lines) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for i := 0; i < limit; i++ {
+		ln := byteOffsetToLine(offsets, hits[i][0])
+		if ln < 1 || ln > len(lines) {
+			continue
+		}
+		prev := ""
+		for p := ln - 2; p >= max(0, ln-4); p-- {
+			if t := strings.TrimSpace(lines[p]); t != "" {
+				prev = truncateRunes(t, 60)
+				break
+			}
+		}
+		cur := truncateRunes(strings.TrimSpace(lines[ln-1]), 80)
+		if prev != "" {
+			fmt.Fprintf(&b, "\n  L%d (after %q): %s", ln, prev, cur)
+		} else {
+			fmt.Fprintf(&b, "\n  L%d: %s", ln, cur)
+		}
+	}
+	return b.String()
+}
+
+// collapseHorizontalWS normalizes confusables, trims leading/trailing whitespace,
+// and collapses internal runs of spaces/tabs to a single ASCII space.
+func collapseHorizontalWS(s string) string {
+	s = strings.TrimSpace(normalizeConfusables(s))
+	if s == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	inWS := false
+	for _, r := range s {
+		if r == ' ' || r == '\t' {
+			if !inWS {
+				b.WriteByte(' ')
+				inWS = true
+			}
+			continue
+		}
+		inWS = false
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 // normalizeConfusables maps common LLM Unicode substitutions (smart quotes,
@@ -494,6 +563,65 @@ func findTrimmedLineBlock(content string, fileLines []string, offsets []int, sta
 	return hits
 }
 
+// findCollapsedWhitespaceLineBlock matches whole-line blocks when every line
+// matches after confusable normalization and collapsing internal horizontal
+// whitespace runs (spaces/tabs) into a single space.
+func findCollapsedWhitespaceLineBlock(content string, fileLines []string, offsets []int, startLine, endLine int, target, repl string) []resolvedSpan {
+	if strings.TrimSpace(target) == "" {
+		return nil
+	}
+	hadTrailingNL := strings.HasSuffix(target, "\n")
+	trimTarget := target
+	if hadTrailingNL {
+		trimTarget = trimTarget[:len(trimTarget)-1]
+	}
+	tLines := strings.Split(trimTarget, "\n")
+	if len(tLines) == 0 {
+		return nil
+	}
+	normTarget := make([]string, len(tLines))
+	for i, l := range tLines {
+		normTarget[i] = collapseHorizontalWS(l)
+	}
+	if len(tLines) == 1 && len(normTarget[0]) < 4 {
+		return nil
+	}
+
+	targetIndent := commonIndent(tLines)
+	var hits []resolvedSpan
+	maxStart := endLine - len(tLines) + 1
+	for sLine := startLine; sLine <= maxStart; sLine++ {
+		cand := fileLines[sLine-1 : sLine-1+len(tLines)]
+		matched := true
+		for k := 0; k < len(tLines); k++ {
+			if collapseHorizontalWS(cand[k]) != normTarget[k] {
+				matched = false
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		bStart := offsets[sLine-1]
+		lastLineIdx := sLine - 1 + len(tLines) - 1
+		bEnd := len(content)
+		if lastLineIdx+1 < len(offsets) {
+			if hadTrailingNL {
+				bEnd = offsets[lastLineIdx+1]
+			} else {
+				bEnd = offsets[lastLineIdx+1] - 1
+			}
+		}
+		adjRepl := reindentTier4Replacement(repl, hadTrailingNL, targetIndent, cand)
+		hits = append(hits, resolvedSpan{
+			start:       bStart,
+			end:         bEnd,
+			replacement: adjRepl,
+		})
+	}
+	return hits
+}
+
 func reindentTier4Replacement(repl string, hadTrailingNL bool, targetIndent string, cand []string) string {
 	trimmedRepl := repl
 	keepTrailingNL := false
@@ -529,9 +657,11 @@ func reindentTier4Replacement(repl string, hadTrailingNL bool, targetIndent stri
 func formatMismatchDiagnostic(fileLines []string, h editHunk, target string, hunkNum int) string {
 	tLines := strings.Split(strings.TrimSuffix(target, "\n"), "\n")
 	anchor := ""
-	for _, tl := range tLines {
+	anchorIdx := -1
+	for i, tl := range tLines {
 		if strings.TrimSpace(tl) != "" {
 			anchor = strings.TrimSpace(tl)
+			anchorIdx = i
 			break
 		}
 	}
@@ -575,13 +705,28 @@ func formatMismatchDiagnostic(fileLines []string, h editHunk, target string, hun
 
 	from := max(0, bestLine-1)
 	to := min(len(fileLines)-1, bestLine+min(len(tLines), 3))
+	hint := ""
+	if collapseHorizontalWS(fileLines[bestLine]) == collapseHorizontalWS(anchor) {
+		diffOffset := -1
+		for k := 1; anchorIdx+k < len(tLines) && bestLine+k < len(fileLines); k++ {
+			if collapseHorizontalWS(fileLines[bestLine+k]) != collapseHorizontalWS(tLines[anchorIdx+k]) {
+				diffOffset = k
+				break
+			}
+		}
+		if diffOffset > 0 {
+			diffFileIdx := bestLine + diffOffset
+			from = max(0, diffFileIdx-1)
+			to = min(len(fileLines)-1, diffFileIdx+2)
+			hint = fmt.Sprintf(" (hint: line %d matched L%d; first diff at target line %d vs file L%d)",
+				anchorIdx+1, bestLine+1, anchorIdx+diffOffset+1, diffFileIdx+1)
+		} else {
+			hint = " (hint: line text matches when trimmed; check indentation/tabs or surrounding lines)"
+		}
+	}
 	var snippet strings.Builder
 	for i := from; i <= to; i++ {
 		fmt.Fprintf(&snippet, "\n  %4d | %s", i+1, truncateRunes(fileLines[i], 140))
-	}
-	hint := ""
-	if strings.TrimSpace(fileLines[bestLine]) == anchor {
-		hint = " (hint: line text matches when trimmed; check indentation/tabs or surrounding lines)"
 	}
 	return fmt.Sprintf("hunk %d: target not found%s; closest near L%d:%s", hunkNum, hint, bestLine+1, snippet.String())
 }
