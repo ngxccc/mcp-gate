@@ -37,7 +37,7 @@ jobs:
         run: make fmt-check
 
       - name: Docs Lint
-        run: make docs-lint
+        uses: ngxccc/engineered-skills/.github/actions/docs-lint@main
 
       - name: Vet
         run: go vet ./...
