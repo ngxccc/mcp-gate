@@ -13,7 +13,7 @@ func TestRemoteDashboardDisabledByDefault(t *testing.T) {
 	srv, cfg := newTestServer(t)
 	cfg.PublicURL = "https://mcp.ngxc.io.vn"
 
-	for _, path := range []string{"/dashboard", "/dashboard/login", "/dashboard/app.js", "/api/dashboard"} {
+	for _, path := range []string{"/dashboard", "/dashboard/login", "/dashboard/app.mjs", "/dashboard/remote-auth.mjs", "/api/dashboard"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.Host = "mcp.ngxc.io.vn"
 		req.Header.Set("Cf-Connecting-Ip", "203.0.113.10")
@@ -53,8 +53,8 @@ func TestRemoteDashboardAuthFlowAndRateLimit(t *testing.T) {
 		t.Fatalf("AdminSecret must never appear on unauthenticated remote /dashboard")
 	}
 
-	// 3. Unauthenticated remote /api/dashboard and /dashboard/app.js return 401.
-	for _, path := range []string{"/api/dashboard", "/dashboard/app.js"} {
+	// 3. Unauthenticated remote /api/dashboard and dashboard module scripts return 401.
+	for _, path := range []string{"/api/dashboard", "/dashboard/app.mjs", "/dashboard/remote-auth.mjs"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.Host = "mcp.ngxc.io.vn"
 		req.Header.Set("Cf-Connecting-Ip", "203.0.113.20")
@@ -275,7 +275,17 @@ func TestPasskeyEndpoints(t *testing.T) {
 		t.Fatalf("expected WebAuthn challenge in register/begin response, got %s", regRec.Body.String())
 	}
 
-	// 2. Remote passkey login/begin fails cleanly when no passkeys are registered.
+	// 2. IP hostnames (127.0.0.1) return a clear domain-required error.
+	ipReg := httptest.NewRequest(http.MethodPost, "/api/passkeys/register/begin", nil)
+	ipReg.Host = "127.0.0.1:9494"
+	ipReg.Header.Set("X-MCP-Gate-Admin", cfg.AdminSecret)
+	ipRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(ipRec, ipReg)
+	if ipRec.Code != http.StatusBadRequest || !strings.Contains(ipRec.Body.String(), "not an IP address") {
+		t.Fatalf("expected clear IP error, got %d (%s)", ipRec.Code, ipRec.Body.String())
+	}
+
+	// 3. Remote passkey login/begin fails cleanly when no passkeys are registered.
 	loginBegin := httptest.NewRequest(http.MethodPost, "/dashboard/passkey/login/begin", nil)
 	loginBegin.Host = "mcp.ngxc.io.vn"
 	loginBegin.Header.Set("Cf-Connecting-Ip", "203.0.113.77")

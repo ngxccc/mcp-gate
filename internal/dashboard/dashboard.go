@@ -10,8 +10,11 @@ var HTML string
 //go:embed style.css
 var CSS string
 
-//go:embed app.js
-var JS string
+//go:embed app.mjs
+var AppMJS string
+
+//go:embed remote-auth.mjs
+var RemoteAuthMJS string
 
 //go:embed icon.svg
 var IconSVG []byte

@@ -170,7 +170,8 @@ func TestDashboardLocalAdminIsolation(t *testing.T) {
 	}{
 		{"/", "text/html"},
 		{"/dashboard/style.css", "text/css"},
-		{"/dashboard/app.js", "application/javascript"},
+		{"/dashboard/app.mjs", "text/javascript"},
+		{"/dashboard/remote-auth.mjs", "text/javascript"},
 	} {
 		// When proxied through tunnel: "/" serves minimal public favicon HTML (no admin secret),
 		// while dashboard assets remain 404.
@@ -558,13 +559,13 @@ func TestDashboardTelemetryAndRecentCallsUI(t *testing.T) {
 		t.Fatalf("expected <th>Size</th> in dashboard HTML")
 	}
 
-	jsReq := httptest.NewRequest(http.MethodGet, "/dashboard/app.js", nil)
+	jsReq := httptest.NewRequest(http.MethodGet, "/dashboard/app.mjs", nil)
 	jsReq.Host = "127.0.0.1:9494"
 	jsRec := httptest.NewRecorder()
 	h.ServeHTTP(jsRec, jsReq)
 	jsBody := jsRec.Body.String()
 	if !strings.Contains(jsBody, "respBytes") || !strings.Contains(jsBody, "TRUNC") {
-		t.Fatalf("expected respBytes and TRUNC badge rendering in dashboard app.js")
+		t.Fatalf("expected respBytes and TRUNC badge rendering in dashboard app.mjs")
 	}
 }
 

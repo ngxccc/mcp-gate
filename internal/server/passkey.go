@@ -55,6 +55,9 @@ func (s *Server) newWebAuthnForRequest(r *http.Request, publicURL string) (*weba
 	if rpID == "" {
 		return nil, errors.New("missing Host header")
 	}
+	if net.ParseIP(rpID) != nil {
+		return nil, fmt.Errorf("passkeys require a domain name, not an IP address (%s); open the dashboard via your public domain or localhost", rpID)
+	}
 
 	scheme := "https"
 	if r.TLS == nil && !strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") &&

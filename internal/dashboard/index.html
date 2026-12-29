@@ -10,7 +10,7 @@
 <link rel="icon" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/dashboard/style.css">
-<script src="/dashboard/app.js" defer></script>
+<script type="module" src="/dashboard/app.mjs"></script>
 </head>
 <body>
 <div class="shell">
@@ -225,10 +225,9 @@
           <div class="toggle-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
             <div style="flex:1;min-width:220px">
               <div class="t-title">Passkeys (WebAuthn)</div>
-              <div class="t-desc">Sign in remotely with Touch ID, Face ID, Windows Hello, or a hardware security key. Register from the same origin (domain or localhost) you sign in on.</div>
+              <div class="t-desc">One-click sign-in with Touch ID, Face ID, Windows Hello, or a security key. Register from your public domain (not 127.0.0.1).</div>
             </div>
             <div class="row" style="gap:8px;flex-wrap:wrap">
-              <input type="text" id="passkeyNameInput" placeholder="Device label (e.g. MacBook, iPhone)" style="min-width:210px">
               <button id="addPasskeyBtn" class="primary">+ Add Passkey</button>
             </div>
           </div>

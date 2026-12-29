@@ -159,7 +159,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	isAdminRoute := path == "/" || path == "/dashboard" || path == "/dashboard/style.css" || path == "/dashboard/app.js" || strings.HasPrefix(path, "/api/")
+	isAdminRoute := path == "/" || path == "/dashboard" || path == "/dashboard/style.css" || path == "/dashboard/app.mjs" || path == "/dashboard/remote-auth.mjs" || strings.HasPrefix(path, "/api/")
 	if isAdminRoute {
 		if !isLocal {
 			if path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
@@ -224,11 +224,16 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		_, _ = io.WriteString(w, dashboard.CSS)
-	case r.Method == http.MethodGet && path == "/dashboard/app.js":
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	case r.Method == http.MethodGet && path == "/dashboard/app.mjs":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		_, _ = io.WriteString(w, dashboard.JS)
+		_, _ = io.WriteString(w, dashboard.AppMJS)
+	case r.Method == http.MethodGet && path == "/dashboard/remote-auth.mjs":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = io.WriteString(w, dashboard.RemoteAuthMJS)
 	case r.Method == http.MethodGet && path == "/api/dashboard":
 		writeJSON(w, http.StatusOK, s.dashboardData(isRemoteSession))
 	case r.Method == http.MethodGet && path == "/api/status":
