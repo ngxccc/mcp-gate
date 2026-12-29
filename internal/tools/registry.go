@@ -311,10 +311,20 @@ func (r *Registry) List() []ToolMeta {
 
 func withSkillEnumSchema(base map[string]any, desc string, skills []SkillMeta) (map[string]any, string) {
 	names := make([]string, len(skills))
+	modelCount, userCount := 0, 0
 	for i, s := range skills {
 		names[i] = s.Name
+		if s.DisableModelInvocation {
+			userCount++
+		} else {
+			modelCount++
+		}
 	}
-	desc = fmt.Sprintf("%s (%d skills available)", desc, len(names))
+	if userCount > 0 {
+		desc = fmt.Sprintf("%s (%d skills: %d auto, %d user-invoked)", desc, len(names), modelCount, userCount)
+	} else {
+		desc = fmt.Sprintf("%s (%d skills available)", desc, len(names))
+	}
 	if len(names) > 128 {
 		return base, desc
 	}

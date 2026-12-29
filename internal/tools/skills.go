@@ -14,14 +14,15 @@ import (
 )
 
 type SkillMeta struct {
-	Name            string `json:"name"`
-	Description     string `json:"description"`
-	Category        string `json:"category,omitempty"`
-	TriggerKeywords string `json:"triggerKeywords,omitempty"`
-	HasReferences   bool   `json:"hasReferences,omitempty"`
-	HasScripts      bool   `json:"hasScripts,omitempty"`
-	SourceDir       string `json:"sourceDir,omitempty"`
-	RootDir         string `json:"-"`
+	Name                   string `json:"name"`
+	Description            string `json:"description"`
+	Category               string `json:"category,omitempty"`
+	TriggerKeywords        string `json:"triggerKeywords,omitempty"`
+	DisableModelInvocation bool   `json:"disableModelInvocation,omitempty"`
+	HasReferences          bool   `json:"hasReferences,omitempty"`
+	HasScripts             bool   `json:"hasScripts,omitempty"`
+	SourceDir              string `json:"sourceDir,omitempty"`
+	RootDir                string `json:"-"`
 }
 
 func isIgnoredSkillFile(rel string) bool {
@@ -102,6 +103,8 @@ func parseSkillFrontmatter(text, fallbackName string) SkillMeta {
 			meta.Category = val
 		case "trigger_keywords":
 			meta.TriggerKeywords = val
+		case "disable-model-invocation", "disable_model_invocation":
+			meta.DisableModelInvocation = strings.EqualFold(val, "true")
 		}
 	}
 	return meta
@@ -261,35 +264,70 @@ func (r *Registry) ReadSkill(name, relFile string) (string, SkillMeta, string, e
 }
 
 // SkillInstructions builds a compact, category-grouped MCP initialize
-// instructions block advertising available skills so agents call read_skill
-// proactively without spending an extra list_skills round-trip.
+// instructions block advertising model-invoked skills (prioritizing skill-router
+// when present) while keeping disable-model-invocation skills out of the
+// auto-trigger catalog to respect Hub & Leaf invocation boundaries.
 func (r *Registry) SkillInstructions() string {
 	skills := r.DiscoverSkills()
 	if len(skills) == 0 {
 		return ""
 	}
-	byCat := make(map[string][]string)
+	var (
+		modelInvoked     []SkillMeta
+		userInvokedCount int
+		hasRouter        bool
+	)
 	for _, s := range skills {
-		cat := strings.TrimSpace(s.Category)
-		if cat == "" {
-			cat = "general"
+		if s.DisableModelInvocation {
+			userInvokedCount++
+			continue
 		}
-		byCat[cat] = append(byCat[cat], s.Name)
+		if s.Name == "skill-router" {
+			hasRouter = true
+		}
+		modelInvoked = append(modelInvoked, s)
 	}
-	cats := make([]string, 0, len(byCat))
-	for c := range byCat {
-		cats = append(cats, c)
-	}
-	sort.Strings(cats)
 
 	var b strings.Builder
 	b.WriteString("Workflow skills are available via read_skill(name) (or searchable via list_skills(query)).\n")
-	b.WriteString("Before starting a non-trivial task matching any skill below (e.g. architecture, debugging, code review, TDD, security, refactoring, UI, git/PR), call read_skill(name) FIRST and follow its workflow.\n")
-	fmt.Fprintf(&b, "Available skills (%d):", len(skills))
-	for _, c := range cats {
-		names := byCat[c]
-		sort.Strings(names)
-		fmt.Fprintf(&b, "\n- %s: %s", c, strings.Join(names, ", "))
+	if hasRouter {
+		b.WriteString("For non-trivial or multi-step tasks when unsure which skill applies, call read_skill(\"skill-router\") FIRST to route to the right hub or leaf skill while respecting invocation boundaries.\n")
+	} else if len(modelInvoked) > 0 {
+		b.WriteString("Before starting a non-trivial task matching any skill below (e.g. architecture, debugging, code review, TDD, security, refactoring, UI, git/PR), call read_skill(name) FIRST and follow its workflow.\n")
+	}
+
+	if len(modelInvoked) > 0 {
+		byCat := make(map[string][]string)
+		for _, s := range modelInvoked {
+			cat := strings.TrimSpace(s.Category)
+			if cat == "" {
+				cat = "general"
+			}
+			byCat[cat] = append(byCat[cat], s.Name)
+		}
+		cats := make([]string, 0, len(byCat))
+		for c := range byCat {
+			cats = append(cats, c)
+		}
+		sort.Strings(cats)
+
+		if userInvokedCount > 0 {
+			fmt.Fprintf(&b, "Model-invoked skills (%d):", len(modelInvoked))
+		} else {
+			fmt.Fprintf(&b, "Available skills (%d):", len(modelInvoked))
+		}
+		for _, c := range cats {
+			names := byCat[c]
+			sort.Strings(names)
+			fmt.Fprintf(&b, "\n- %s: %s", c, strings.Join(names, ", "))
+		}
+	}
+
+	if userInvokedCount > 0 {
+		if len(modelInvoked) > 0 {
+			b.WriteByte('\n')
+		}
+		fmt.Fprintf(&b, "User-invoked skills (%d marked disable-model-invocation): do NOT auto-invoke; only call read_skill(name) when the user explicitly names one or when routed to a leaf skill by skill-router.", userInvokedCount)
 	}
 	return b.String()
 }
