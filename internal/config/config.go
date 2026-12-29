@@ -14,7 +14,24 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/go-webauthn/webauthn/webauthn"
 )
+
+// PasskeyRecord stores a registered WebAuthn passkey credential.
+type PasskeyRecord struct {
+	ID         string              `json:"id"`
+	Name       string              `json:"name"`
+	CreatedAt  string              `json:"createdAt"`
+	Credential webauthn.Credential `json:"credential"`
+}
+
+// PasskeySummary is the safe public view of a passkey for dashboard responses.
+type PasskeySummary struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	CreatedAt string `json:"createdAt"`
+}
 
 const Version = "0.1.0"
 
@@ -47,74 +64,82 @@ var DefaultAllowedCommands = []string{
 // Dangerous toggles (AllowRawShell, SkipJail) are intentionally NOT persisted
 // so restarts always fail safe.
 type Persistent struct {
-	Tunnel           string            `json:"tunnel,omitempty"`
-	PublicURL        string            `json:"publicUrl,omitempty"`
-	CloudflareTunnel string            `json:"cloudflareTunnel,omitempty"`
-	ReadOnly         bool              `json:"readOnly,omitempty"`
-	ShellEnabled     bool              `json:"shellEnabled,omitempty"`
-	LSPEnabled       bool              `json:"lspEnabled,omitempty"`
-	RemoteDashboard  bool              `json:"remoteDashboard,omitempty"`
-	AllowedCommands  []string          `json:"allowedCommands,omitempty"`
-	RecentProjects   []string          `json:"recentProjects,omitempty"`
-	Workspaces       map[string]string `json:"workspaces,omitempty"`
-	SkillsDirs       []string          `json:"skillsDirs,omitempty"`
+	Tunnel                string            `json:"tunnel,omitempty"`
+	PublicURL             string            `json:"publicUrl,omitempty"`
+	CloudflareTunnel      string            `json:"cloudflareTunnel,omitempty"`
+	ReadOnly              bool              `json:"readOnly,omitempty"`
+	ShellEnabled          bool              `json:"shellEnabled,omitempty"`
+	LSPEnabled            bool              `json:"lspEnabled,omitempty"`
+	RemoteDashboard       bool              `json:"remoteDashboard,omitempty"`
+	DashboardPasswordHash string            `json:"dashboardPasswordHash,omitempty"`
+	WebAuthnUserID        string            `json:"webauthnUserId,omitempty"`
+	Passkeys              []PasskeyRecord   `json:"passkeys,omitempty"`
+	AllowedCommands       []string          `json:"allowedCommands,omitempty"`
+	RecentProjects        []string          `json:"recentProjects,omitempty"`
+	Workspaces            map[string]string `json:"workspaces,omitempty"`
+	SkillsDirs            []string          `json:"skillsDirs,omitempty"`
 }
 
 // State holds runtime configuration protected by a mutex for live updates.
 type State struct {
 	mu sync.RWMutex
 
-	HomeDir          string
-	ConfigFile       string
-	TokenFile        string
-	PIDFile          string
-	LogFile          string
-	OAuthFile        string
-	Port             int
-	Token            string
-	AdminSecret      string
-	TunnelMode       string
-	PublicURL        string
-	StaticPublicURL  string
-	CloudflareTunnel string
-	TunnelError      string
-	NoOpen           bool
-	RotateToken      bool
-	ProjectRoot      string
-	Workspaces       map[string]string
-	SkillsDirs       []string
-	ReadOnly         bool
-	ShellEnabled     bool
-	LSPEnabled       bool
-	RemoteDashboard  bool
-	AllowRawShell    bool
-	SkipJail         bool
-	AllowedCmds      []string
-	Recents          []string
-	FunnelHost       string
-	noPersist        bool
+	HomeDir               string
+	ConfigFile            string
+	TokenFile             string
+	PIDFile               string
+	LogFile               string
+	OAuthFile             string
+	Port                  int
+	Token                 string
+	AdminSecret           string
+	TunnelMode            string
+	PublicURL             string
+	StaticPublicURL       string
+	CloudflareTunnel      string
+	TunnelError           string
+	NoOpen                bool
+	RotateToken           bool
+	ProjectRoot           string
+	Workspaces            map[string]string
+	SkillsDirs            []string
+	ReadOnly              bool
+	ShellEnabled          bool
+	LSPEnabled            bool
+	RemoteDashboard       bool
+	DashboardPasswordHash string
+	WebAuthnUserID        string
+	Passkeys              []PasskeyRecord
+	AllowRawShell         bool
+	SkipJail              bool
+	AllowedCmds           []string
+	Recents               []string
+	FunnelHost            string
+	noPersist             bool
 }
 
 // Snapshot is an immutable view of runtime state for HTTP responses.
 type Snapshot struct {
-	Version          string
-	Port             int
-	ProjectRoot      string
-	Workspaces       []Workspace
-	SkillsDirs       []string
-	RecentProjects   []string
-	ReadOnly         bool
-	ShellEnabled     bool
-	LSPEnabled       bool
-	RemoteDashboard  bool
-	AllowRawShell    bool
-	SkipJail         bool
-	AllowedCommands  []string
-	TunnelMode       string
-	PublicURL        string
-	StaticPublicURL  string
-	CloudflareTunnel string
-	TunnelError      string
+	Version              string
+	Port                 int
+	ProjectRoot          string
+	Workspaces           []Workspace
+	SkillsDirs           []string
+	RecentProjects       []string
+	ReadOnly             bool
+	ShellEnabled         bool
+	LSPEnabled           bool
+	RemoteDashboard      bool
+	HasDashboardPassword bool
+	Passkeys             []PasskeySummary
+	AllowRawShell        bool
+	SkipJail             bool
+	AllowedCommands      []string
+	TunnelMode           string
+	PublicURL            string
+	StaticPublicURL      string
+	CloudflareTunnel     string
+	TunnelError          string
 }
 
 func DefaultHomeDir() string {
@@ -174,6 +199,11 @@ func NewState(homeDir string) (*State, error) {
 	s.ShellEnabled = p.ShellEnabled
 	s.LSPEnabled = p.LSPEnabled
 	s.RemoteDashboard = p.RemoteDashboard
+	s.DashboardPasswordHash = p.DashboardPasswordHash
+	s.WebAuthnUserID = p.WebAuthnUserID
+	if len(p.Passkeys) > 0 {
+		s.Passkeys = slices.Clone(p.Passkeys)
+	}
 	if len(p.AllowedCommands) > 0 {
 		s.AllowedCmds = normalizeCommands(p.AllowedCommands)
 	}
@@ -280,25 +310,35 @@ func (s *State) LoadOrCreateToken(explicit string, rotate bool) (string, error) 
 func (s *State) Snapshot() Snapshot {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	passkeySummaries := make([]PasskeySummary, 0, len(s.Passkeys))
+	for _, pk := range s.Passkeys {
+		passkeySummaries = append(passkeySummaries, PasskeySummary{
+			ID:        pk.ID,
+			Name:      pk.Name,
+			CreatedAt: pk.CreatedAt,
+		})
+	}
 	return Snapshot{
-		Version:          Version,
-		Port:             s.Port,
-		ProjectRoot:      s.ProjectRoot,
-		Workspaces:       sortedWorkspacesLocked(s.Workspaces),
-		SkillsDirs:       slices.Clone(s.SkillsDirs),
-		RecentProjects:   slices.Clone(s.Recents),
-		ReadOnly:         s.ReadOnly,
-		ShellEnabled:     s.ShellEnabled,
-		LSPEnabled:       s.LSPEnabled,
-		RemoteDashboard:  s.RemoteDashboard,
-		AllowRawShell:    s.AllowRawShell,
-		SkipJail:         s.SkipJail,
-		AllowedCommands:  slices.Clone(s.AllowedCmds),
-		TunnelMode:       s.TunnelMode,
-		PublicURL:        s.PublicURL,
-		StaticPublicURL:  s.StaticPublicURL,
-		CloudflareTunnel: s.CloudflareTunnel,
-		TunnelError:      s.TunnelError,
+		Version:              Version,
+		Port:                 s.Port,
+		ProjectRoot:          s.ProjectRoot,
+		Workspaces:           sortedWorkspacesLocked(s.Workspaces),
+		SkillsDirs:           slices.Clone(s.SkillsDirs),
+		RecentProjects:       slices.Clone(s.Recents),
+		ReadOnly:             s.ReadOnly,
+		ShellEnabled:         s.ShellEnabled,
+		LSPEnabled:           s.LSPEnabled,
+		RemoteDashboard:      s.RemoteDashboard,
+		HasDashboardPassword: s.DashboardPasswordHash != "",
+		Passkeys:             passkeySummaries,
+		AllowRawShell:        s.AllowRawShell,
+		SkipJail:             s.SkipJail,
+		AllowedCommands:      slices.Clone(s.AllowedCmds),
+		TunnelMode:           s.TunnelMode,
+		PublicURL:            s.PublicURL,
+		StaticPublicURL:      s.StaticPublicURL,
+		CloudflareTunnel:     s.CloudflareTunnel,
+		TunnelError:          s.TunnelError,
 	}
 }
 
@@ -599,6 +639,91 @@ func (s *State) SetRemoteDashboard(enabled bool) {
 	_ = s.savePersistent()
 }
 
+func (s *State) SetDashboardPasswordHash(hash string) {
+	s.mu.Lock()
+	s.DashboardPasswordHash = hash
+	s.mu.Unlock()
+	_ = s.savePersistent()
+}
+
+func (s *State) GetDashboardPasswordHash() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.DashboardPasswordHash
+}
+
+func (s *State) EnsureWebAuthnUserID() []byte {
+	s.mu.Lock()
+	if s.WebAuthnUserID != "" {
+		if raw, err := hex.DecodeString(s.WebAuthnUserID); err == nil && len(raw) > 0 {
+			s.mu.Unlock()
+			return raw
+		}
+	}
+	var raw [32]byte
+	_, _ = rand.Read(raw[:])
+	s.WebAuthnUserID = hex.EncodeToString(raw[:])
+	s.mu.Unlock()
+	_ = s.savePersistent()
+	return raw[:]
+}
+
+func (s *State) ListPasskeys() []PasskeyRecord {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.Clone(s.Passkeys)
+}
+
+func (s *State) AddPasskey(rec PasskeyRecord) {
+	s.mu.Lock()
+	for i, existing := range s.Passkeys {
+		if existing.ID == rec.ID {
+			s.Passkeys[i] = rec
+			s.mu.Unlock()
+			_ = s.savePersistent()
+			return
+		}
+	}
+	s.Passkeys = append(s.Passkeys, rec)
+	s.mu.Unlock()
+	_ = s.savePersistent()
+}
+
+func (s *State) UpdatePasskeyCredential(id string, cred webauthn.Credential) {
+	s.mu.Lock()
+	updated := false
+	for i, existing := range s.Passkeys {
+		if existing.ID == id {
+			s.Passkeys[i].Credential = cred
+			updated = true
+			break
+		}
+	}
+	s.mu.Unlock()
+	if updated {
+		_ = s.savePersistent()
+	}
+}
+
+func (s *State) RemovePasskey(id string) bool {
+	s.mu.Lock()
+	removed := false
+	next := make([]PasskeyRecord, 0, len(s.Passkeys))
+	for _, pk := range s.Passkeys {
+		if pk.ID == id {
+			removed = true
+			continue
+		}
+		next = append(next, pk)
+	}
+	s.Passkeys = next
+	s.mu.Unlock()
+	if removed {
+		_ = s.savePersistent()
+	}
+	return removed
+}
+
 func ValidatePublicURL(raw string) (string, error) {
 	s := strings.TrimRight(strings.TrimSpace(raw), "/")
 	u, err := url.Parse(s)
@@ -749,17 +874,20 @@ func (s *State) savePersistent() error {
 		wsCopy[k] = v
 	}
 	p := Persistent{
-		Tunnel:           s.TunnelMode,
-		PublicURL:        s.StaticPublicURL,
-		CloudflareTunnel: s.CloudflareTunnel,
-		ReadOnly:         s.ReadOnly,
-		ShellEnabled:     s.ShellEnabled,
-		LSPEnabled:       s.LSPEnabled,
-		RemoteDashboard:  s.RemoteDashboard,
-		AllowedCommands:  slices.Clone(s.AllowedCmds),
-		RecentProjects:   slices.Clone(s.Recents),
-		Workspaces:       wsCopy,
-		SkillsDirs:       slices.Clone(s.SkillsDirs),
+		Tunnel:                s.TunnelMode,
+		PublicURL:             s.StaticPublicURL,
+		CloudflareTunnel:      s.CloudflareTunnel,
+		ReadOnly:              s.ReadOnly,
+		ShellEnabled:          s.ShellEnabled,
+		LSPEnabled:            s.LSPEnabled,
+		RemoteDashboard:       s.RemoteDashboard,
+		DashboardPasswordHash: s.DashboardPasswordHash,
+		WebAuthnUserID:        s.WebAuthnUserID,
+		Passkeys:              slices.Clone(s.Passkeys),
+		AllowedCommands:       slices.Clone(s.AllowedCmds),
+		RecentProjects:        slices.Clone(s.Recents),
+		Workspaces:            wsCopy,
+		SkillsDirs:            slices.Clone(s.SkillsDirs),
 	}
 	s.mu.RUnlock()
 	data, err := json.MarshalIndent(p, "", "  ")

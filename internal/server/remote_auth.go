@@ -16,7 +16,7 @@ import (
 
 const (
 	remoteSessionCookieName = "mcp_gate_session"
-	remoteSessionTTL        = 24 * time.Hour
+	remoteSessionTTL        = 7 * 24 * time.Hour
 	maxRemoteSessions       = 64
 	loginRateWindow         = 5 * time.Minute
 	loginMaxFailures        = 5
@@ -147,36 +147,47 @@ func clientIP(r *http.Request) string {
 
 func (s *Server) handleRemoteLogin(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
+	hasPasskeys := len(s.cfg.Snapshot().Passkeys) > 0
 	if !s.checkLoginRateLimit(ip) {
 		w.Header().Set("Retry-After", "300")
-		serveRemoteLoginPage(w, http.StatusTooManyRequests, "Too many failed attempts. Try again in 5 minutes.")
+		serveRemoteLoginPage(w, http.StatusTooManyRequests, "Too many failed attempts. Try again in 5 minutes.", hasPasskeys)
 		return
 	}
 
 	raw, err := readBody(r, 8192)
 	if err != nil {
-		serveRemoteLoginPage(w, http.StatusBadRequest, "Invalid request.")
+		serveRemoteLoginPage(w, http.StatusBadRequest, "Invalid request.", hasPasskeys)
 		return
 	}
 
-	var token string
+	var secret string
 	ct := strings.ToLower(r.Header.Get("Content-Type"))
 	if strings.Contains(ct, "application/json") {
 		var payload struct {
-			Token string `json:"token"`
+			Token    string `json:"token"`
+			Password string `json:"password"`
 		}
 		if json.Unmarshal(raw, &payload) == nil {
-			token = strings.TrimSpace(payload.Token)
+			secret = strings.TrimSpace(payload.Password)
+			if secret == "" {
+				secret = strings.TrimSpace(payload.Token)
+			}
 		}
 	} else {
 		if vals, perr := url.ParseQuery(string(raw)); perr == nil {
-			token = strings.TrimSpace(vals.Get("token"))
+			secret = strings.TrimSpace(vals.Get("token"))
+			if secret == "" {
+				secret = strings.TrimSpace(vals.Get("password"))
+			}
 		}
 	}
 
-	if !security.SafeEqual(token, s.cfg.GetToken()) {
+	pwHash := s.cfg.GetDashboardPasswordHash()
+	valid := security.SafeEqual(secret, s.cfg.GetToken()) ||
+		(pwHash != "" && security.VerifyPassword(secret, pwHash))
+	if !valid {
 		s.recordLoginFailure(ip)
-		serveRemoteLoginPage(w, http.StatusUnauthorized, "Invalid MCP token.")
+		serveRemoteLoginPage(w, http.StatusUnauthorized, "Invalid password or MCP token.", hasPasskeys)
 		return
 	}
 
@@ -213,7 +224,31 @@ func (s *Server) handleRemoteLogout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
 }
 
-func serveRemoteLoginPage(w http.ResponseWriter, status int, errMsg string) {
+func (s *Server) handleSetDashboardPassword(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Password string `json:"password"`
+		Clear    bool   `json:"clear"`
+	}
+	raw, _ := readBody(r, 8192)
+	if err := json.Unmarshal(raw, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON"})
+		return
+	}
+	if body.Clear {
+		s.cfg.SetDashboardPasswordHash("")
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "hasDashboardPassword": false})
+		return
+	}
+	hash, err := security.HashPassword(body.Password)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+	s.cfg.SetDashboardPasswordHash(hash)
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "hasDashboardPassword": true})
+}
+
+func serveRemoteLoginPage(w http.ResponseWriter, status int, errMsg string, hasPasskeys bool) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -223,6 +258,71 @@ func serveRemoteLoginPage(w http.ResponseWriter, status int, errMsg string) {
 	errBlock := ""
 	if errMsg != "" {
 		errBlock = `<div class="err" role="alert">` + html.EscapeString(errMsg) + `</div>`
+	}
+
+	webauthnUI := ""
+	if hasPasskeys {
+		webauthnUI = `
+    <div class="divider"><span>or</span></div>
+    <button type="button" id="passkeyBtn" class="btn-secondary">Sign In with Passkey</button>
+    <div id="pkErr" class="err" role="alert" style="display:none;margin-top:12px;margin-bottom:0"></div>
+    <script>
+      (function () {
+        function b64uToBuf(s) {
+          const pad = '='.repeat((4 - (s.length % 4)) % 4);
+          const bin = atob((s + pad).replace(/-/g, '+').replace(/_/g, '/'));
+          const arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          return arr.buffer;
+        }
+        function bufToB64u(buf) {
+          const arr = new Uint8Array(buf);
+          let s = '';
+          for (let i = 0; i < arr.length; i++) s += String.fromCharCode(arr[i]);
+          return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        }
+        const btn = document.getElementById('passkeyBtn');
+        const errEl = document.getElementById('pkErr');
+        btn.addEventListener('click', async () => {
+          errEl.style.display = 'none';
+          btn.disabled = true;
+          try {
+            const beginRes = await fetch('/dashboard/passkey/login/begin', { method: 'POST' });
+            const beginData = await beginRes.json();
+            if (!beginRes.ok) throw new Error(beginData.error || 'Failed to start passkey login');
+            const pk = beginData.options.publicKey;
+            pk.challenge = b64uToBuf(pk.challenge);
+            if (Array.isArray(pk.allowCredentials)) {
+              pk.allowCredentials = pk.allowCredentials.map((c) => ({ ...c, id: b64uToBuf(c.id) }));
+            }
+            const cred = await navigator.credentials.get({ publicKey: pk });
+            const payload = {
+              id: cred.id,
+              rawId: bufToB64u(cred.rawId),
+              type: cred.type,
+              response: {
+                authenticatorData: bufToB64u(cred.response.authenticatorData),
+                clientDataJSON: bufToB64u(cred.response.clientDataJSON),
+                signature: bufToB64u(cred.response.signature),
+                userHandle: cred.response.userHandle ? bufToB64u(cred.response.userHandle) : null,
+              },
+            };
+            const finRes = await fetch('/dashboard/passkey/login/finish?challengeId=' + encodeURIComponent(beginData.challengeId), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+            const finData = await finRes.json();
+            if (!finRes.ok) throw new Error(finData.error || 'Passkey verification failed');
+            window.location.href = '/dashboard';
+          } catch (e) {
+            errEl.textContent = e && e.message ? e.message : 'Passkey sign-in failed';
+            errEl.style.display = 'block';
+            btn.disabled = false;
+          }
+        });
+      })();
+    </script>`
 	}
 
 	page := `<!DOCTYPE html>
@@ -244,20 +344,24 @@ func serveRemoteLoginPage(w http.ResponseWriter, status int, errMsg string) {
   input:focus { outline: none; border-color: #fafafa; }
   button { margin-top: 14px; width: 100%; padding: 10px 14px; border: 0; border-radius: 8px; background: #fafafa; color: #0a0a0a; font-weight: 600; font-size: 13px; cursor: pointer; }
   button:hover { opacity: 0.9; }
+  button:disabled { opacity: 0.5; cursor: wait; }
+  .btn-secondary { background: #1f1f1f; color: #fafafa; border: 1px solid #333; margin-top: 0; }
+  .divider { display: flex; align-items: center; gap: 10px; margin: 16px 0; color: #737373; font-size: 12px; }
+  .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: #262626; }
   .err { margin-bottom: 14px; padding: 10px 12px; border-radius: 8px; background: #2a1215; border: 1px solid #7f1d1d; color: #fecaca; font-size: 12px; }
 </style>
 </head>
 <body>
-  <form class="card" method="POST" action="/dashboard/login" autocomplete="off">
+  <form class="card" method="POST" action="/dashboard/login" autocomplete="on">
     <div class="head">
       <img src="/favicon.svg" alt="" width="22" height="22">
       <h1>mcp-gate</h1>
     </div>
-    <p>Enter your MCP master token to access the remote dashboard.</p>
+    <p>Sign in with your dashboard password or MCP token (session lasts 7 days).</p>
     ` + errBlock + `
-    <label for="token">MCP Token</label>
-    <input id="token" name="token" type="password" required autofocus placeholder="64-char hex token">
-    <button type="submit">Sign In</button>
+    <label for="token">Password or MCP Token</label>
+    <input id="token" name="token" type="password" autocomplete="current-password" required autofocus placeholder="Dashboard password or MCP token">
+    <button type="submit">Sign In</button>` + webauthnUI + `
   </form>
 </body>
 </html>`

@@ -173,3 +173,115 @@ func TestRemoteDashboardAuthFlowAndRateLimit(t *testing.T) {
 		t.Fatalf("expected 401 after logout, got %d", afterLogoutRec.Code)
 	}
 }
+
+func TestDashboardPasswordAndSevenDaySession(t *testing.T) {
+	srv, cfg := newTestServer(t)
+	cfg.PublicURL = "https://mcp.ngxc.io.vn"
+	cfg.SetRemoteDashboard(true)
+
+	// 1. Set Dashboard Password from local admin API.
+	setReq := httptest.NewRequest(http.MethodPost, "/api/dashboard-password", strings.NewReader(`{"password":"my-strong-pass"}`))
+	setReq.Host = "127.0.0.1:9494"
+	setReq.Header.Set("Content-Type", "application/json")
+	setReq.Header.Set("X-MCP-Gate-Admin", cfg.AdminSecret)
+	setRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(setRec, setReq)
+	if setRec.Code != http.StatusOK {
+		t.Fatalf("set dashboard password: got %d (%s)", setRec.Code, setRec.Body.String())
+	}
+
+	// 2. /api/dashboard reports hasDashboardPassword=true and never leaks the hash.
+	dashAPI := httptest.NewRequest(http.MethodGet, "/api/dashboard", nil)
+	dashAPI.Host = "127.0.0.1:9494"
+	dashAPI.Header.Set("X-MCP-Gate-Admin", cfg.AdminSecret)
+	dashRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(dashRec, dashAPI)
+	if dashRec.Code != http.StatusOK {
+		t.Fatalf("local /api/dashboard: got %d", dashRec.Code)
+	}
+	if strings.Contains(dashRec.Body.String(), "scrypt$") {
+		t.Fatalf("dashboard API must never leak password hash")
+	}
+	var snap map[string]any
+	if err := json.Unmarshal(dashRec.Body.Bytes(), &snap); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if snap["hasDashboardPassword"] != true {
+		t.Fatalf("expected hasDashboardPassword=true, got %v", snap["hasDashboardPassword"])
+	}
+
+	// 3. Remote login succeeds with Dashboard Password and issues a 7-day Secure HttpOnly cookie.
+	form := url.Values{"token": {"my-strong-pass"}}
+	loginReq := httptest.NewRequest(http.MethodPost, "/dashboard/login", strings.NewReader(form.Encode()))
+	loginReq.Host = "mcp.ngxc.io.vn"
+	loginReq.Header.Set("Cf-Connecting-Ip", "203.0.113.55")
+	loginReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	loginRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(loginRec, loginReq)
+	if loginRec.Code != http.StatusSeeOther {
+		t.Fatalf("remote password login: got %d, want 303", loginRec.Code)
+	}
+	var sessionCookie *http.Cookie
+	for _, c := range loginRec.Result().Cookies() {
+		if c.Name == remoteSessionCookieName {
+			sessionCookie = c
+		}
+	}
+	if sessionCookie == nil {
+		t.Fatalf("expected session cookie on password login")
+	}
+	if sessionCookie.MaxAge != 7*24*3600 || !sessionCookie.HttpOnly || !sessionCookie.Secure {
+		t.Fatalf("unexpected cookie attributes: maxAge=%d httpOnly=%v secure=%v", sessionCookie.MaxAge, sessionCookie.HttpOnly, sessionCookie.Secure)
+	}
+
+	// 4. Clear Dashboard Password -> old password fails, MCP token still works.
+	clrReq := httptest.NewRequest(http.MethodPost, "/api/dashboard-password", strings.NewReader(`{"clear":true}`))
+	clrReq.Host = "127.0.0.1:9494"
+	clrReq.Header.Set("Content-Type", "application/json")
+	clrReq.Header.Set("X-MCP-Gate-Admin", cfg.AdminSecret)
+	clrRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(clrRec, clrReq)
+	if clrRec.Code != http.StatusOK {
+		t.Fatalf("clear dashboard password: got %d", clrRec.Code)
+	}
+
+	failReq := httptest.NewRequest(http.MethodPost, "/dashboard/login", strings.NewReader(form.Encode()))
+	failReq.Host = "mcp.ngxc.io.vn"
+	failReq.Header.Set("Cf-Connecting-Ip", "203.0.113.56")
+	failReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	failRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(failRec, failReq)
+	if failRec.Code != http.StatusUnauthorized {
+		t.Fatalf("cleared password login: got %d, want 401", failRec.Code)
+	}
+}
+
+func TestPasskeyEndpoints(t *testing.T) {
+	srv, cfg := newTestServer(t)
+	cfg.PublicURL = "https://mcp.ngxc.io.vn"
+	cfg.SetRemoteDashboard(true)
+
+	// 1. Begin registration from local admin API returns WebAuthn creation options.
+	regReq := httptest.NewRequest(http.MethodPost, "/api/passkeys/register/begin", strings.NewReader(`{"name":"MacBook"}`))
+	regReq.Host = "localhost:9494"
+	regReq.Header.Set("Content-Type", "application/json")
+	regReq.Header.Set("X-MCP-Gate-Admin", cfg.AdminSecret)
+	regRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(regRec, regReq)
+	if regRec.Code != http.StatusOK {
+		t.Fatalf("passkey register begin: got %d (%s)", regRec.Code, regRec.Body.String())
+	}
+	if !strings.Contains(regRec.Body.String(), `"challenge"`) {
+		t.Fatalf("expected WebAuthn challenge in register/begin response, got %s", regRec.Body.String())
+	}
+
+	// 2. Remote passkey login/begin fails cleanly when no passkeys are registered.
+	loginBegin := httptest.NewRequest(http.MethodPost, "/dashboard/passkey/login/begin", nil)
+	loginBegin.Host = "mcp.ngxc.io.vn"
+	loginBegin.Header.Set("Cf-Connecting-Ip", "203.0.113.77")
+	loginBeginRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(loginBeginRec, loginBegin)
+	if loginBeginRec.Code != http.StatusBadRequest {
+		t.Fatalf("passkey login/begin with no passkeys: got %d, want 400", loginBeginRec.Code)
+	}
+}

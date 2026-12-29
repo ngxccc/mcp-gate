@@ -40,6 +40,8 @@ type Server struct {
 	inFlight       map[string]context.CancelFunc
 	remoteSessions map[string]time.Time
 	loginFailures  map[string]loginFailureWindow
+	webauthnReg    map[string]webauthnChallenge
+	webauthnLogin  map[string]webauthnChallenge
 }
 
 func New(cfg *config.State, reg *tools.Registry, oauth *security.OAuthStore, tun *tunnel.Manager) *Server {
@@ -54,6 +56,8 @@ func New(cfg *config.State, reg *tools.Registry, oauth *security.OAuthStore, tun
 		inFlight:       make(map[string]context.CancelFunc),
 		remoteSessions: make(map[string]time.Time),
 		loginFailures:  make(map[string]loginFailureWindow),
+		webauthnReg:    make(map[string]webauthnChallenge),
+		webauthnLogin:  make(map[string]webauthnChallenge),
 	}
 }
 
@@ -124,10 +128,26 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if r.Method == http.MethodGet {
-			serveRemoteLoginPage(w, http.StatusOK, "")
+			serveRemoteLoginPage(w, http.StatusOK, "", len(snap.Passkeys) > 0)
 			return
 		}
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		return
+	}
+	if path == "/dashboard/passkey/login/begin" && r.Method == http.MethodPost {
+		if !snap.RemoteDashboard && !isLocal {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not found"})
+			return
+		}
+		s.handlePasskeyLoginBegin(w, r)
+		return
+	}
+	if path == "/dashboard/passkey/login/finish" && r.Method == http.MethodPost {
+		if !snap.RemoteDashboard && !isLocal {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not found"})
+			return
+		}
+		s.handlePasskeyLoginFinish(w, r)
 		return
 	}
 	if path == "/dashboard/logout" && r.Method == http.MethodPost {
@@ -152,7 +172,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			if !s.isRemoteSessionValid(r) {
 				if path == "/dashboard" && r.Method == http.MethodGet {
-					serveRemoteLoginPage(w, http.StatusOK, "")
+					serveRemoteLoginPage(w, http.StatusOK, "", len(snap.Passkeys) > 0)
 					return
 				}
 				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
@@ -246,6 +266,14 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	case r.Method == http.MethodPost && path == "/api/settings":
 		s.handleUpdateSettings(w, r)
+	case r.Method == http.MethodPost && path == "/api/dashboard-password":
+		s.handleSetDashboardPassword(w, r)
+	case r.Method == http.MethodPost && path == "/api/passkeys/register/begin":
+		s.handlePasskeyRegisterBegin(w, r)
+	case r.Method == http.MethodPost && path == "/api/passkeys/register/finish":
+		s.handlePasskeyRegisterFinish(w, r)
+	case r.Method == http.MethodPost && path == "/api/passkeys/remove":
+		s.handlePasskeyRemove(w, r)
 	case r.Method == http.MethodPost && path == "/api/stop-job":
 		s.handleStopJob(w, r)
 	case r.Method == http.MethodPost && path == "/api/oauth/revoke":
@@ -398,46 +426,48 @@ func (s *Server) dashboardData(isRemoteSession bool) map[string]any {
 	s.mu.Unlock()
 
 	return map[string]any{
-		"status":            "online",
-		"version":           snap.Version,
-		"project":           snap.ProjectRoot,
-		"workspaces":        snap.Workspaces,
-		"workspaceRequired": len(snap.Workspaces) > 1,
-		"skillsDirs":        snap.SkillsDirs,
-		"skillsCount":       len(s.tools.DiscoverSkills()),
-		"recentProjects":    snap.RecentProjects,
-		"readOnly":          snap.ReadOnly,
-		"shellEnabled":      snap.ShellEnabled,
-		"lspEnabled":        snap.LSPEnabled,
-		"remoteDashboard":   snap.RemoteDashboard,
-		"isRemoteSession":   isRemoteSession,
-		"lspActive":         s.tools.LSPActiveStatus(),
-		"lspAvailable":      s.tools.LSPAvailableServers(),
-		"allowRawShell":     snap.AllowRawShell,
-		"skipJail":          snap.SkipJail,
-		"allowedCommands":   snap.AllowedCommands,
-		"toolsCount":        s.tools.Count(),
-		"toolNames":         s.tools.Names(),
-		"sseSessions":       sseCount,
-		"uptimeSec":         int64(time.Since(s.startedAt).Seconds()),
-		"startedAt":         s.startedAt.UTC().Format(time.RFC3339),
-		"totalCalls":        stats.TotalCalls,
-		"totalErrors":       stats.TotalErrors,
-		"totalRespBytes":    stats.TotalResponseBytes,
-		"totalTruncated":    stats.TotalTruncated,
-		"byTool":            stats.ByTool,
-		"recentCalls":       stats.RecentCalls,
-		"jobs":              s.tools.ListJobs(),
-		"publicUrl":         snap.PublicURL,
-		"staticPublicUrl":   snap.StaticPublicURL,
-		"cloudflareTunnel":  snap.CloudflareTunnel,
-		"configFile":        s.cfg.ConfigFile,
-		"tunnelMode":        snap.TunnelMode,
-		"tunnelError":       snap.TunnelError,
-		"mcpUrl":            mcpURL,
-		"localMcpUrl":       localMcpURL,
-		"oauthClients":      s.oauth.ListClients(),
-		"oauthPending":      s.oauth.ListPendingRequests(),
+		"status":               "online",
+		"version":              snap.Version,
+		"project":              snap.ProjectRoot,
+		"workspaces":           snap.Workspaces,
+		"workspaceRequired":    len(snap.Workspaces) > 1,
+		"skillsDirs":           snap.SkillsDirs,
+		"skillsCount":          len(s.tools.DiscoverSkills()),
+		"recentProjects":       snap.RecentProjects,
+		"readOnly":             snap.ReadOnly,
+		"shellEnabled":         snap.ShellEnabled,
+		"lspEnabled":           snap.LSPEnabled,
+		"remoteDashboard":      snap.RemoteDashboard,
+		"hasDashboardPassword": snap.HasDashboardPassword,
+		"passkeys":             snap.Passkeys,
+		"isRemoteSession":      isRemoteSession,
+		"lspActive":            s.tools.LSPActiveStatus(),
+		"lspAvailable":         s.tools.LSPAvailableServers(),
+		"allowRawShell":        snap.AllowRawShell,
+		"skipJail":             snap.SkipJail,
+		"allowedCommands":      snap.AllowedCommands,
+		"toolsCount":           s.tools.Count(),
+		"toolNames":            s.tools.Names(),
+		"sseSessions":          sseCount,
+		"uptimeSec":            int64(time.Since(s.startedAt).Seconds()),
+		"startedAt":            s.startedAt.UTC().Format(time.RFC3339),
+		"totalCalls":           stats.TotalCalls,
+		"totalErrors":          stats.TotalErrors,
+		"totalRespBytes":       stats.TotalResponseBytes,
+		"totalTruncated":       stats.TotalTruncated,
+		"byTool":               stats.ByTool,
+		"recentCalls":          stats.RecentCalls,
+		"jobs":                 s.tools.ListJobs(),
+		"publicUrl":            snap.PublicURL,
+		"staticPublicUrl":      snap.StaticPublicURL,
+		"cloudflareTunnel":     snap.CloudflareTunnel,
+		"configFile":           s.cfg.ConfigFile,
+		"tunnelMode":           snap.TunnelMode,
+		"tunnelError":          snap.TunnelError,
+		"mcpUrl":               mcpURL,
+		"localMcpUrl":          localMcpURL,
+		"oauthClients":         s.oauth.ListClients(),
+		"oauthPending":         s.oauth.ListPendingRequests(),
 	}
 }
 
