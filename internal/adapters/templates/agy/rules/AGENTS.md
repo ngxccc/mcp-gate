@@ -21,8 +21,7 @@ Batch multi-file reads, searches, edits, and checks into ONE `mcp-gate_gate` cal
 3. **Search smart**: Use `type: "symbol"` for definition-first lookup and `type: "related"` for tests + imports + importers. Lockfiles (`package-lock.json`, `Cargo.lock`, `go.sum`, `bun.lock*`) and `*.min.*`/`*.map` are auto-skipped.
 4. **Safe batched edits**: Use `apply_edits` for all multi-hunk / multi-file edits (`bestEffort: true` for `>=3` files; `diff: true` when helpful; `verify: "..."` for fast targeted checks). Never fall back to serial `edit_file` unless `apply_edits` rejects malformed args.
 5. **Parallel checks**: Prefer `run_checks` over chaining `cmd1 && cmd2 && cmd3` in `run_command` whenever commands are independent (`--raw-shell` is enabled in plugin mode, so shell chains, pipes, and env vars work).
-6. **Workflow skills**: When `read_skill` is available and a task matches a registered skill (architecture, debugging, review, TDD, security, UI, git/PR), load it first via `read_skill(name)` before executing.
-7. **Swarm & shell workers**: Antigravity does not mount MCP/rules/`SessionStart` into `/swarm` workers. Brief workers to call the Go binary directly (~12 ms cold start, zero MCP handshake or cloud review):
+6. **Swarm & shell workers**: Antigravity does not mount MCP/rules/`SessionStart` into `/swarm` workers. Brief workers to call the Go binary directly (~12 ms cold start, zero MCP handshake or cloud review):
    - `{{BINARY}} cli batch_search '{"queries":[{"type":"symbol","pattern":"MySym"}]}'`
    - `{{BINARY}} cli read_slices '{"lineRanges":["src/a.rs","src/b.rs::MySym"]}'`
    - `{{BINARY}} cli quick_outline '{"paths":["src/a.rs"]}'`
