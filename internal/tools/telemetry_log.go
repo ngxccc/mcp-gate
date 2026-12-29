@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 const (
@@ -406,10 +408,71 @@ type toolAccum struct {
 	latencies []int64
 }
 
+// TelemetryFilter bounds telemetry aggregation by record timestamp.
+type TelemetryFilter struct {
+	Since time.Time // inclusive: rec.ts >= Since (ignored when zero)
+	Until time.Time // exclusive: rec.ts < Until (ignored when zero)
+}
+
+// ParseTelemetryTime parses either a relative duration (e.g. "24h", "30m", "7d"),
+// an RFC3339 / RFC3339Nano timestamp, or a UTC date ("YYYY-MM-DD") relative to now.
+func ParseTelemetryTime(raw string, now time.Time) (time.Time, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return time.Time{}, fmt.Errorf("empty time specification")
+	}
+	if strings.HasSuffix(s, "d") && len(s) > 1 {
+		if days, err := strconv.ParseFloat(strings.TrimSuffix(s, "d"), 64); err == nil && days > 0 && !math.IsInf(days, 0) && !math.IsNaN(days) {
+			return now.UTC().Add(-time.Duration(days * float64(24*time.Hour))), nil
+		}
+	}
+	if d, err := time.ParseDuration(s); err == nil {
+		if d <= 0 {
+			return time.Time{}, fmt.Errorf("duration %q must be positive", raw)
+		}
+		return now.UTC().Add(-d), nil
+	}
+	if ts, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return ts.UTC(), nil
+	}
+	if ts, err := time.Parse("2006-01-02", s); err == nil {
+		return ts.UTC(), nil
+	}
+	return time.Time{}, fmt.Errorf("invalid time/duration %q (expected duration like 24h/7d, RFC3339, or YYYY-MM-DD)", raw)
+}
+
+// ToolTelemetryDelta captures before-vs-after rate changes for a single tool.
+type ToolTelemetryDelta struct {
+	Tool           string  `json:"tool"`
+	BeforeCalls    int64   `json:"beforeCalls"`
+	AfterCalls     int64   `json:"afterCalls"`
+	BeforeErrPct   float64 `json:"beforeErrPct"`
+	AfterErrPct    float64 `json:"afterErrPct"`
+	ErrPctDelta    float64 `json:"errPctDelta"`
+	BeforeTruncPct float64 `json:"beforeTruncPct"`
+	AfterTruncPct  float64 `json:"afterTruncPct"`
+	TruncPctDelta  float64 `json:"truncPctDelta"`
+}
+
+// TelemetryComparison holds side-by-side before/after summaries split at Cutoff.
+type TelemetryComparison struct {
+	Cutoff     string               `json:"cutoff"`
+	Since      string               `json:"since,omitempty"`
+	Before     TelemetrySummary     `json:"before"`
+	After      TelemetrySummary     `json:"after"`
+	ByToolDiff []ToolTelemetryDelta `json:"byToolDiff,omitempty"`
+}
+
 // SummarizeTelemetryFiles parses and aggregates one or more JSONL telemetry files.
 func SummarizeTelemetryFiles(paths []string) (TelemetrySummary, error) {
+	return SummarizeTelemetryFilesFiltered(paths, TelemetryFilter{})
+}
+
+// SummarizeTelemetryFilesFiltered parses and aggregates JSONL telemetry files matching filter.
+func SummarizeTelemetryFilesFiltered(paths []string, filter TelemetryFilter) (TelemetrySummary, error) {
 	agg := newTelemetryAggregator()
 	agg.files = append(agg.files, paths...)
+	agg.filter = filter
 	for _, p := range paths {
 		f, err := os.Open(p)
 		if err != nil {
@@ -424,6 +487,120 @@ func SummarizeTelemetryFiles(paths []string) (TelemetrySummary, error) {
 	return agg.finalize(), nil
 }
 
+// CompareTelemetryFiles splits JSONL telemetry files at cutoff (Before: ts < cutoff, After: ts >= cutoff)
+// in a single pass, optionally ignoring records older than since when since is non-zero.
+func CompareTelemetryFiles(paths []string, cutoff, since time.Time) (TelemetryComparison, error) {
+	beforeAgg := newTelemetryAggregator()
+	beforeAgg.files = append(beforeAgg.files, paths...)
+	afterAgg := newTelemetryAggregator()
+	afterAgg.files = append(afterAgg.files, paths...)
+
+	for _, p := range paths {
+		f, err := os.Open(p)
+		if err != nil {
+			return TelemetryComparison{}, err
+		}
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 64*1024), 1024*1024)
+		for sc.Scan() {
+			line := strings.TrimSpace(sc.Text())
+			if line == "" {
+				continue
+			}
+			var rec CallRecord
+			if err := json.Unmarshal([]byte(line), &rec); err != nil || rec.Tool == "" {
+				beforeAgg.malformedLines++
+				continue
+			}
+			recTime, err := time.Parse(time.RFC3339Nano, rec.TS)
+			if err != nil {
+				continue
+			}
+			if !since.IsZero() && recTime.Before(since) {
+				continue
+			}
+			if recTime.Before(cutoff) {
+				beforeAgg.addRecord(rec)
+			} else {
+				afterAgg.addRecord(rec)
+			}
+		}
+		scanErr := sc.Err()
+		_ = f.Close()
+		if scanErr != nil {
+			return TelemetryComparison{}, fmt.Errorf("read %s: %w", p, scanErr)
+		}
+	}
+
+	before := beforeAgg.finalize()
+	after := afterAgg.finalize()
+
+	comp := TelemetryComparison{
+		Cutoff:     cutoff.UTC().Format(time.RFC3339),
+		Before:     before,
+		After:      after,
+		ByToolDiff: buildToolTelemetryDeltas(before.ByTool, after.ByTool),
+	}
+	if !since.IsZero() {
+		comp.Since = since.UTC().Format(time.RFC3339)
+	}
+	return comp, nil
+}
+
+func buildToolTelemetryDeltas(before, after []ToolTelemetrySummary) []ToolTelemetryDelta {
+	bMap := make(map[string]ToolTelemetrySummary, len(before))
+	for _, t := range before {
+		bMap[t.Tool] = t
+	}
+	aMap := make(map[string]ToolTelemetrySummary, len(after))
+	for _, t := range after {
+		aMap[t.Tool] = t
+	}
+	seen := make(map[string]struct{}, len(before)+len(after))
+	for k := range bMap {
+		seen[k] = struct{}{}
+	}
+	for k := range aMap {
+		seen[k] = struct{}{}
+	}
+	deltas := make([]ToolTelemetryDelta, 0, len(seen))
+	for name := range seen {
+		b := bMap[name]
+		a := aMap[name]
+		bErr := roundPct(b.Errors, b.Calls)
+		aErr := roundPct(a.Errors, a.Calls)
+		bTrunc := roundPct(b.Truncated, b.Calls)
+		aTrunc := roundPct(a.Truncated, a.Calls)
+		deltas = append(deltas, ToolTelemetryDelta{
+			Tool:           name,
+			BeforeCalls:    b.Calls,
+			AfterCalls:     a.Calls,
+			BeforeErrPct:   bErr,
+			AfterErrPct:    aErr,
+			ErrPctDelta:    round1(aErr - bErr),
+			BeforeTruncPct: bTrunc,
+			AfterTruncPct:  aTrunc,
+			TruncPctDelta:  round1(aTrunc - bTrunc),
+		})
+	}
+	slices.SortFunc(deltas, func(x, y ToolTelemetryDelta) int {
+		mx := max(x.BeforeCalls, x.AfterCalls)
+		my := max(y.BeforeCalls, y.AfterCalls)
+		if mx != my {
+			if mx > my {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(x.Tool, y.Tool)
+	})
+	return deltas
+}
+
+func round1(v float64) float64 {
+	return math.Round(v*10) / 10
+}
+
 // SummarizeTelemetryReader parses and aggregates JSONL telemetry records from r.
 func SummarizeTelemetryReader(r io.Reader) (TelemetrySummary, error) {
 	agg := newTelemetryAggregator()
@@ -435,6 +612,7 @@ func SummarizeTelemetryReader(r io.Reader) (TelemetrySummary, error) {
 
 type telemetryAggregator struct {
 	files          []string
+	filter         TelemetryFilter
 	totalCalls     int64
 	totalErrors    int64
 	malformedLines int64
@@ -456,6 +634,7 @@ func newTelemetryAggregator() *telemetryAggregator {
 func (a *telemetryAggregator) consume(r io.Reader) error {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	hasFilter := !a.filter.Since.IsZero() || !a.filter.Until.IsZero()
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" {
@@ -466,46 +645,62 @@ func (a *telemetryAggregator) consume(r io.Reader) error {
 			a.malformedLines++
 			continue
 		}
-		a.totalCalls++
-		if !rec.OK {
-			a.totalErrors++
-		}
-		a.totalReqBytes += int64(rec.RequestBytes)
-		a.totalRespBytes += int64(rec.ResponseBytes)
-		if rec.Truncated {
-			a.totalTruncated++
-		}
-		if rec.TS != "" {
-			if a.firstTS == "" || rec.TS < a.firstTS {
-				a.firstTS = rec.TS
+		if hasFilter {
+			recTime, err := time.Parse(time.RFC3339Nano, rec.TS)
+			if err != nil {
+				continue
 			}
-			if a.lastTS == "" || rec.TS > a.lastTS {
-				a.lastTS = rec.TS
+			if !a.filter.Since.IsZero() && recTime.Before(a.filter.Since) {
+				continue
+			}
+			if !a.filter.Until.IsZero() && !recTime.Before(a.filter.Until) {
+				continue
 			}
 		}
-		latUS := rec.US
-		if latUS == 0 && rec.MS > 0 {
-			latUS = rec.MS * 1000
-		}
-		a.allLatencies = append(a.allLatencies, latUS)
-
-		ta, ok := a.byTool[rec.Tool]
-		if !ok {
-			ta = &toolAccum{}
-			a.byTool[rec.Tool] = ta
-		}
-		ta.calls++
-		if !rec.OK {
-			ta.errors++
-		}
-		ta.reqBytes += int64(rec.RequestBytes)
-		ta.respBytes += int64(rec.ResponseBytes)
-		if rec.Truncated {
-			ta.truncated++
-		}
-		ta.latencies = append(ta.latencies, latUS)
+		a.addRecord(rec)
 	}
 	return sc.Err()
+}
+
+func (a *telemetryAggregator) addRecord(rec CallRecord) {
+	a.totalCalls++
+	if !rec.OK {
+		a.totalErrors++
+	}
+	a.totalReqBytes += int64(rec.RequestBytes)
+	a.totalRespBytes += int64(rec.ResponseBytes)
+	if rec.Truncated {
+		a.totalTruncated++
+	}
+	if rec.TS != "" {
+		if a.firstTS == "" || rec.TS < a.firstTS {
+			a.firstTS = rec.TS
+		}
+		if a.lastTS == "" || rec.TS > a.lastTS {
+			a.lastTS = rec.TS
+		}
+	}
+	latUS := rec.US
+	if latUS == 0 && rec.MS > 0 {
+		latUS = rec.MS * 1000
+	}
+	a.allLatencies = append(a.allLatencies, latUS)
+
+	ta, ok := a.byTool[rec.Tool]
+	if !ok {
+		ta = &toolAccum{}
+		a.byTool[rec.Tool] = ta
+	}
+	ta.calls++
+	if !rec.OK {
+		ta.errors++
+	}
+	ta.reqBytes += int64(rec.RequestBytes)
+	ta.respBytes += int64(rec.ResponseBytes)
+	if rec.Truncated {
+		ta.truncated++
+	}
+	ta.latencies = append(ta.latencies, latUS)
 }
 
 func (a *telemetryAggregator) finalize() TelemetrySummary {
@@ -634,6 +829,37 @@ func FormatTelemetrySummary(s TelemetrySummary) string {
 				truncateRunes(t.Tool, 20), t.Calls, t.Errors, t.Truncated,
 				formatBytesHuman(t.TotalRespBytes),
 				formatDurationUS(t.P50US), formatDurationUS(t.P95US))
+		}
+	}
+	return b.String()
+}
+
+// FormatTelemetryComparison renders a compact before-vs-after diff report for CLI output.
+func FormatTelemetryComparison(c TelemetryComparison) string {
+	var b strings.Builder
+	if c.Since != "" {
+		fmt.Fprintf(&b, "Telemetry Compare (cutoff: %s, since: %s)\n", c.Cutoff, c.Since)
+	} else {
+		fmt.Fprintf(&b, "Telemetry Compare (cutoff: %s)\n", c.Cutoff)
+	}
+	fmt.Fprintf(&b, "Before:  %d calls | err %.1f%% | trunc %.1f%% | p50 %s | single-read %.1f%%\n",
+		c.Before.TotalCalls, c.Before.AntiPatterns.ErrorRatioPct, c.Before.AntiPatterns.TruncationRatioPct,
+		formatDurationUS(c.Before.LatencyP50US), c.Before.AntiPatterns.SingleReadRatioPct)
+	errDelta := round1(c.After.AntiPatterns.ErrorRatioPct - c.Before.AntiPatterns.ErrorRatioPct)
+	truncDelta := round1(c.After.AntiPatterns.TruncationRatioPct - c.Before.AntiPatterns.TruncationRatioPct)
+	singleDelta := round1(c.After.AntiPatterns.SingleReadRatioPct - c.Before.AntiPatterns.SingleReadRatioPct)
+	fmt.Fprintf(&b, "After:   %d calls | err %.1f%% (%+.1fpp) | trunc %.1f%% (%+.1fpp) | p50 %s | single-read %.1f%% (%+.1fpp)\n",
+		c.After.TotalCalls, c.After.AntiPatterns.ErrorRatioPct, errDelta,
+		c.After.AntiPatterns.TruncationRatioPct, truncDelta,
+		formatDurationUS(c.After.LatencyP50US), c.After.AntiPatterns.SingleReadRatioPct, singleDelta)
+
+	if len(c.ByToolDiff) > 0 {
+		b.WriteString("\nTool                 Before ->  After   Err% (Before -> After)          Trunc% (Before -> After)\n")
+		for _, d := range c.ByToolDiff {
+			fmt.Fprintf(&b, "%-20s %6d -> %6d  %5.1f%% -> %5.1f%% (%+5.1fpp)   %5.1f%% -> %5.1f%% (%+5.1fpp)\n",
+				truncateRunes(d.Tool, 20), d.BeforeCalls, d.AfterCalls,
+				d.BeforeErrPct, d.AfterErrPct, d.ErrPctDelta,
+				d.BeforeTruncPct, d.AfterTruncPct, d.TruncPctDelta)
 		}
 	}
 	return b.String()
