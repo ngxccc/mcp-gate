@@ -334,11 +334,12 @@ func serveRemoteLoginPage(w http.ResponseWriter, status int, errMsg string, hasP
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0a0a0a; color: #fafafa; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; padding: 20px; }
-  .card { width: 100%; max-width: 380px; background: #141414; border: 1px solid #262626; border-radius: 12px; padding: 28px; }
-  .head { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+  html, body { height: 100%; margin: 0; }
+  body { min-height: 100dvh; display: flex; align-items: center; justify-content: center; background: #0a0a0a; color: #fafafa; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; padding: 20px; }
+  .card { width: 100%; max-width: 380px; margin: auto; background: #141414; border: 1px solid #262626; border-radius: 12px; padding: 28px; }
+  .head { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 14px; }
   .head h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
-  p { margin: 0 0 18px; color: #a3a3a3; font-size: 13px; line-height: 1.5; }
+  p { margin: 0 0 20px; color: #a3a3a3; font-size: 13px; line-height: 1.5; text-align: center; }
   label { display: block; font-size: 12px; font-weight: 600; color: #d4d4d4; margin-bottom: 6px; }
   input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #333; background: #0a0a0a; color: #fafafa; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 13px; }
   input:focus { outline: none; border-color: #fafafa; }
