@@ -11,7 +11,10 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
+
+const skillsCacheTTL = 10 * time.Second
 
 type SkillMeta struct {
 	Name                   string `json:"name"`
@@ -122,6 +125,16 @@ func (r *Registry) DiscoverSkills() []SkillMeta {
 	if len(dirs) == 0 {
 		return []SkillMeta{}
 	}
+	cacheKey := strings.Join(dirs, "\x00")
+	r.skillsMu.Lock()
+	if r.skillsCacheKey == cacheKey && time.Since(r.skillsCacheAt) < skillsCacheTTL {
+		cached := make([]SkillMeta, len(r.skillsCache))
+		copy(cached, r.skillsCache)
+		r.skillsMu.Unlock()
+		return cached
+	}
+	r.skillsMu.Unlock()
+
 	seen := make(map[string]struct{})
 	out := make([]SkillMeta, 0)
 	for _, base := range dirs {
@@ -158,6 +171,12 @@ func (r *Registry) DiscoverSkills() []SkillMeta {
 	sort.Slice(out, func(i, j int) bool {
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
 	})
+	r.skillsMu.Lock()
+	r.skillsCacheKey = cacheKey
+	r.skillsCache = make([]SkillMeta, len(out))
+	copy(r.skillsCache, out)
+	r.skillsCacheAt = time.Now()
+	r.skillsMu.Unlock()
 	return out
 }
 

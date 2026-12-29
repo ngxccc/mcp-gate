@@ -132,6 +132,11 @@ type Registry struct {
 	jobs   map[string]*Job
 	jobSeq int
 
+	skillsMu       sync.Mutex
+	skillsCacheKey string
+	skillsCache    []SkillMeta
+	skillsCacheAt  time.Time
+
 	lsp       *LSPManager
 	telemetry atomic.Pointer[TelemetryLogger]
 }

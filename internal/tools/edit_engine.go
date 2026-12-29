@@ -462,15 +462,21 @@ func findNormalizedLineBlock(content string, fileLines []string, offsets []int, 
 		normTarget[i] = normalizeConfusables(stripped)
 	}
 
+	winLen := endLine - startLine + 1
+	normCand := make([]string, max(winLen, 0))
+	for i := 0; i < winLen; i++ {
+		normCand[i] = normalizeConfusables(fileLines[startLine-1+i])
+	}
+
 	var hits []resolvedSpan
 	maxStart := endLine - len(tLines) + 1
 	for sLine := startLine; sLine <= maxStart; sLine++ {
 		cand := fileLines[sLine-1 : sLine-1+len(tLines)]
 		fileIndent := commonIndent(cand)
+		baseIdx := sLine - startLine
 		matched := true
 		for k := 0; k < len(tLines); k++ {
-			stripped := strings.TrimPrefix(cand[k], fileIndent)
-			if normalizeConfusables(stripped) != normTarget[k] {
+			if strings.TrimPrefix(normCand[baseIdx+k], fileIndent) != normTarget[k] {
 				matched = false
 				break
 			}
@@ -528,14 +534,21 @@ func findTrimmedLineBlock(content string, fileLines []string, offsets []int, sta
 		normTarget[i] = strings.TrimSpace(normalizeConfusables(l))
 	}
 
+	winLen := endLine - startLine + 1
+	normCand := make([]string, max(winLen, 0))
+	for i := 0; i < winLen; i++ {
+		normCand[i] = strings.TrimSpace(normalizeConfusables(fileLines[startLine-1+i]))
+	}
+
 	targetIndent := commonIndent(tLines)
 	var hits []resolvedSpan
 	maxStart := endLine - len(tLines) + 1
 	for sLine := startLine; sLine <= maxStart; sLine++ {
 		cand := fileLines[sLine-1 : sLine-1+len(tLines)]
+		baseIdx := sLine - startLine
 		matched := true
 		for k := 0; k < len(tLines); k++ {
-			if strings.TrimSpace(normalizeConfusables(cand[k])) != normTarget[k] {
+			if normCand[baseIdx+k] != normTarget[k] {
 				matched = false
 				break
 			}
@@ -587,14 +600,21 @@ func findCollapsedWhitespaceLineBlock(content string, fileLines []string, offset
 		return nil
 	}
 
+	winLen := endLine - startLine + 1
+	normCand := make([]string, max(winLen, 0))
+	for i := 0; i < winLen; i++ {
+		normCand[i] = collapseHorizontalWS(fileLines[startLine-1+i])
+	}
+
 	targetIndent := commonIndent(tLines)
 	var hits []resolvedSpan
 	maxStart := endLine - len(tLines) + 1
 	for sLine := startLine; sLine <= maxStart; sLine++ {
 		cand := fileLines[sLine-1 : sLine-1+len(tLines)]
+		baseIdx := sLine - startLine
 		matched := true
 		for k := 0; k < len(tLines); k++ {
-			if collapseHorizontalWS(cand[k]) != normTarget[k] {
+			if normCand[baseIdx+k] != normTarget[k] {
 				matched = false
 				break
 			}
@@ -835,20 +855,20 @@ func buildMultiHunkDiff(rel, before, after string, existed bool, ctxLines int) s
 		newL int // 1-based
 	}
 
-	// Build LCS table on trimmed middle region.
+	// Build flat int32 LCS table on trimmed middle region (single allocation).
 	m, n := len(midOld), len(midNew)
-	dp := make([][]int, m+1)
-	for i := range dp {
-		dp[i] = make([]int, n+1)
-	}
+	cols := n + 1
+	dp := make([]int32, (m+1)*cols)
 	for i := m - 1; i >= 0; i-- {
+		row := i * cols
+		nextRow := row + cols
 		for j := n - 1; j >= 0; j-- {
 			if midOld[i] == midNew[j] {
-				dp[i][j] = dp[i+1][j+1] + 1
-			} else if dp[i+1][j] >= dp[i][j+1] {
-				dp[i][j] = dp[i+1][j]
+				dp[row+j] = dp[nextRow+j+1] + 1
+			} else if dp[nextRow+j] >= dp[row+j+1] {
+				dp[row+j] = dp[nextRow+j]
 			} else {
-				dp[i][j] = dp[i][j+1]
+				dp[row+j] = dp[row+j+1]
 			}
 		}
 	}
@@ -865,7 +885,7 @@ func buildMultiHunkDiff(rel, before, after string, existed bool, ctxLines int) s
 			ops = append(ops, diffOp{kind: ' ', line: midOld[i], oldL: prefix + i + 1, newL: prefix + j + 1})
 			i++
 			j++
-		} else if dp[i+1][j] >= dp[i][j+1] {
+		} else if dp[(i+1)*cols+j] >= dp[i*cols+j+1] {
 			ops = append(ops, diffOp{kind: '-', line: midOld[i], oldL: prefix + i + 1, newL: prefix + j + 1})
 			i++
 		} else {

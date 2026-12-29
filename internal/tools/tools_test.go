@@ -502,6 +502,46 @@ func TestSkillInvocationClassificationAndRouter(t *testing.T) {
 	}
 }
 
+func TestDiscoverSkillsCacheAndInvalidation(t *testing.T) {
+	reg, cfg, _ := newTestRegistry(t)
+	dir1 := t.TempDir()
+	dir2 := t.TempDir()
+	writeSkill := func(base, name string) {
+		d := filepath.Join(base, name)
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "SKILL.md"), []byte("---\nname: "+name+"\ndescription: desc\n---\n# "+name+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeSkill(dir1, "alpha")
+	if _, err := cfg.AddSkillsDir(dir1); err != nil {
+		t.Fatal(err)
+	}
+	first := reg.DiscoverSkills()
+	if len(first) != 1 || first[0].Name != "alpha" {
+		t.Fatalf("unexpected initial skills: %+v", first)
+	}
+	// Mutating the returned slice must not corrupt cached entries.
+	first[0].Name = "mutated"
+	// Adding a new skill within TTL hits cache until TTL expires or skillsDirs changes.
+	writeSkill(dir1, "beta")
+	cached := reg.DiscoverSkills()
+	if len(cached) != 1 || cached[0].Name != "alpha" {
+		t.Fatalf("expected isolated cached result [alpha], got %+v", cached)
+	}
+	// Changing skillsDirs immediately invalidates the cache.
+	writeSkill(dir2, "gamma")
+	if _, err := cfg.AddSkillsDir(dir2); err != nil {
+		t.Fatal(err)
+	}
+	refreshed := reg.DiscoverSkills()
+	if len(refreshed) != 3 {
+		t.Fatalf("expected cache invalidation on skillsDirs change (3 skills), got %+v", refreshed)
+	}
+}
+
 func TestToolAnnotationsAndDynamicFiltering(t *testing.T) {
 	reg, cfg, _ := newTestRegistry(t)
 
