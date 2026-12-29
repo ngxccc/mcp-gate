@@ -311,18 +311,43 @@ func (r *Registry) List() []ToolMeta {
 
 func withSkillEnumSchema(base map[string]any, desc string, skills []SkillMeta) (map[string]any, string) {
 	names := make([]string, len(skills))
-	modelCount, userCount := 0, 0
+	var autoNames []string
+	userCount := 0
+	hasRouter := false
 	for i, s := range skills {
 		names[i] = s.Name
 		if s.DisableModelInvocation {
 			userCount++
-		} else {
-			modelCount++
+			continue
 		}
+		if s.Name == "skill-router" {
+			hasRouter = true
+		}
+		autoNames = append(autoNames, s.Name)
 	}
-	if userCount > 0 {
-		desc = fmt.Sprintf("%s (%d skills: %d auto, %d user-invoked)", desc, len(names), modelCount, userCount)
-	} else {
+	autoLabel := ""
+	if len(autoNames) > 0 {
+		const maxInlineAuto = 24
+		shown := autoNames
+		suffix := ""
+		if len(shown) > maxInlineAuto {
+			shown = shown[:maxInlineAuto]
+			suffix = ", ..."
+		}
+		autoLabel = strings.Join(shown, ", ") + suffix
+	}
+	switch {
+	case userCount > 0 && hasRouter:
+		desc = fmt.Sprintf(`Load workflow skill SKILL.md. For non-trivial/multi-step tasks call read_skill("skill-router") FIRST. Auto (%d): %s. User-invoked (%d): do NOT auto-invoke unless user names one or skill-router routes to it.`,
+			len(autoNames), autoLabel, userCount)
+	case userCount > 0 && len(autoNames) > 0:
+		desc = fmt.Sprintf(`Load workflow skill SKILL.md before matching tasks. Auto (%d): %s. User-invoked (%d): do NOT auto-invoke unless user names one.`,
+			len(autoNames), autoLabel, userCount)
+	case userCount > 0:
+		desc = fmt.Sprintf(`Load workflow skill SKILL.md (%d user-invoked): do NOT auto-invoke unless user names one.`, userCount)
+	case hasRouter:
+		desc = fmt.Sprintf(`%s For non-trivial/multi-step tasks call read_skill("skill-router") FIRST. (%d skills available)`, desc, len(names))
+	default:
 		desc = fmt.Sprintf("%s (%d skills available)", desc, len(names))
 	}
 	if len(names) > 128 {

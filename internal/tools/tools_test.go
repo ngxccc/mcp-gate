@@ -472,13 +472,23 @@ func TestSkillInvocationClassificationAndRouter(t *testing.T) {
 		t.Fatalf("expected disableModelInvocation flag in list_skills output:\n%s", listOut)
 	}
 
-	// 3. read_skill still keeps all 3 skills in enum (with auto/user split in description) and allows reading user-invoked skills.
+	// 3. read_skill still keeps all 3 skills in enum and embeds routing/auto list in description
+	// so clients that drop initialize.instructions (e.g. Gemini Web) still enforce Hub & Leaf rules.
 	for _, tm := range reg.List() {
 		if tm.Name != "read_skill" {
 			continue
 		}
-		if !strings.Contains(tm.Description, "(3 skills: 2 auto, 1 user-invoked)") {
-			t.Fatalf("unexpected read_skill description: %q", tm.Description)
+		for _, want := range []string{
+			`read_skill("skill-router") FIRST`,
+			"Auto (2): diagnosing-bugs, skill-router.",
+			"User-invoked (1): do NOT auto-invoke",
+		} {
+			if !strings.Contains(tm.Description, want) {
+				t.Fatalf("expected %q in read_skill description, got %q", want, tm.Description)
+			}
+		}
+		if strings.Contains(tm.Description, "retro") {
+			t.Fatalf("user-invoked skill name must not appear in read_skill description: %q", tm.Description)
 		}
 		props, _ := tm.InputSchema["properties"].(map[string]any)
 		nameProp, _ := props["name"].(map[string]any)
