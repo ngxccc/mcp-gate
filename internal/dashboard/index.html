@@ -53,6 +53,7 @@
     <div class="sidebar-footer">
       <span class="pill" id="uptimePill">Uptime: --</span>
       <button id="themeBtn" class="theme-btn" type="button" aria-label="Toggle color theme">Theme</button>
+      <form method="POST" action="/dashboard/logout" id="logoutForm" style="display:none"><button class="theme-btn" type="submit">Sign Out</button></form>
     </div>
   </aside>
 
@@ -178,6 +179,13 @@
               <div class="t-desc" id="lspDesc">Runs installed language servers (gopls, vtsls, rust-analyzer, pyright, clangd) after edits; idle auto-stops after 5m.</div>
             </div>
             <label class="switch"><input type="checkbox" id="togLSP"><span class="slider"></span></label>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div class="t-title">Allow Remote Dashboard</div>
+              <div class="t-desc">Allows accessing /dashboard via your public domain (requires MCP token sign-in).</div>
+            </div>
+            <label class="switch"><input type="checkbox" id="togRemoteDash"><span class="slider"></span></label>
           </div>
           <div class="toggle-row">
             <div>

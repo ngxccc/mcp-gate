@@ -25,6 +25,7 @@ type cliOptions struct {
 	EnableShell      bool
 	AllowRawShell    bool
 	SkipJail         bool
+	RemoteDashboard  bool
 	ProjectDir       string
 	Projects         []projectSpec
 	SkillsDirs       []string
@@ -84,6 +85,7 @@ Security options:
       --allow-raw-shell     Allow arbitrary /bin/sh -c execution (requires --enable-shell)
       --dangerously-skip-jail
                             Disable project folder jail (full filesystem access)
+      --remote-dashboard    Allow accessing /dashboard over the public domain (MCP token login)
 
 General options:
   -v, --version             Print version and exit
@@ -100,6 +102,8 @@ Environment variables:
   MCP_GATE_ALLOW_RAW_SHELL=1
                             Same as --allow-raw-shell
   MCP_GATE_SKIP_JAIL=1      Same as --dangerously-skip-jail
+  MCP_GATE_REMOTE_DASHBOARD=1
+                            Same as --remote-dashboard
   MCP_GATE_TELEMETRY_FILE   Same as --telemetry-file
   MCP_GATE_NO_TELEMETRY=1   Same as --no-telemetry
 
@@ -315,6 +319,11 @@ func parseCLIWithEnv(args []string, getenv func(string) string) (cliOptions, err
 				return opts, fmt.Errorf("flag %s does not accept a value", name)
 			}
 			opts.SkipJail = true
+		case "--remote-dashboard":
+			if hasInline {
+				return opts, fmt.Errorf("flag %s does not accept a value", name)
+			}
+			opts.RemoteDashboard = true
 		default:
 			return opts, fmt.Errorf("unknown flag %q", name)
 		}

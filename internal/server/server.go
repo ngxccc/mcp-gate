@@ -34,22 +34,26 @@ type Server struct {
 	tunnel    *tunnel.Manager
 	startedAt time.Time
 
-	mu          sync.Mutex
-	sseSessions map[string]*sseSession
-	mcpSessions map[string]time.Time
-	inFlight    map[string]context.CancelFunc
+	mu             sync.Mutex
+	sseSessions    map[string]*sseSession
+	mcpSessions    map[string]time.Time
+	inFlight       map[string]context.CancelFunc
+	remoteSessions map[string]time.Time
+	loginFailures  map[string]loginFailureWindow
 }
 
 func New(cfg *config.State, reg *tools.Registry, oauth *security.OAuthStore, tun *tunnel.Manager) *Server {
 	return &Server{
-		cfg:         cfg,
-		tools:       reg,
-		oauth:       oauth,
-		tunnel:      tun,
-		startedAt:   time.Now(),
-		sseSessions: make(map[string]*sseSession),
-		mcpSessions: make(map[string]time.Time),
-		inFlight:    make(map[string]context.CancelFunc),
+		cfg:            cfg,
+		tools:          reg,
+		oauth:          oauth,
+		tunnel:         tun,
+		startedAt:      time.Now(),
+		sseSessions:    make(map[string]*sseSession),
+		mcpSessions:    make(map[string]time.Time),
+		inFlight:       make(map[string]context.CancelFunc),
+		remoteSessions: make(map[string]time.Time),
+		loginFailures:  make(map[string]loginFailureWindow),
 	}
 }
 
@@ -107,15 +111,54 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	isLocal := security.IsLocalAdminRequest(r, snap.Port)
+	isRemoteSession := false
+
+	if path == "/dashboard/login" {
+		if !snap.RemoteDashboard && !isLocal {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not found"})
+			return
+		}
+		if r.Method == http.MethodPost {
+			s.handleRemoteLogin(w, r)
+			return
+		}
+		if r.Method == http.MethodGet {
+			serveRemoteLoginPage(w, http.StatusOK, "")
+			return
+		}
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		return
+	}
+	if path == "/dashboard/logout" && r.Method == http.MethodPost {
+		if !snap.RemoteDashboard && !isLocal {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not found"})
+			return
+		}
+		s.handleRemoteLogout(w, r)
+		return
+	}
+
 	isAdminRoute := path == "/" || path == "/dashboard" || path == "/dashboard/style.css" || path == "/dashboard/app.js" || strings.HasPrefix(path, "/api/")
 	if isAdminRoute {
-		if !security.IsLocalAdminRequest(r, snap.Port) {
+		if !isLocal {
 			if path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 				servePublicRoot(w, r)
 				return
 			}
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not found"})
-			return
+			if !snap.RemoteDashboard {
+				writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not found"})
+				return
+			}
+			if !s.isRemoteSessionValid(r) {
+				if path == "/dashboard" && r.Method == http.MethodGet {
+					serveRemoteLoginPage(w, http.StatusOK, "")
+					return
+				}
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+				return
+			}
+			isRemoteSession = true
 		}
 		if strings.HasPrefix(path, "/api/") && !security.SafeEqual(r.Header.Get("X-MCP-Gate-Admin"), s.cfg.AdminSecret) {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
@@ -167,9 +210,9 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		_, _ = io.WriteString(w, dashboard.JS)
 	case r.Method == http.MethodGet && path == "/api/dashboard":
-		writeJSON(w, http.StatusOK, s.dashboardData())
+		writeJSON(w, http.StatusOK, s.dashboardData(isRemoteSession))
 	case r.Method == http.MethodGet && path == "/api/status":
-		d := s.dashboardData()
+		d := s.dashboardData(isRemoteSession)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status":      d["status"],
 			"project":     d["project"],
@@ -196,6 +239,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			"readOnly":        snap.ReadOnly,
 			"shellEnabled":    snap.ShellEnabled,
 			"lspEnabled":      snap.LSPEnabled,
+			"remoteDashboard": snap.RemoteDashboard,
 			"allowRawShell":   snap.AllowRawShell,
 			"skipJail":        snap.SkipJail,
 			"allowedCommands": snap.AllowedCommands,
@@ -339,7 +383,7 @@ func (s *Server) authorized(r *http.Request, pathToken string) bool {
 	return s.oauth.ValidateAccessToken(given)
 }
 
-func (s *Server) dashboardData() map[string]any {
+func (s *Server) dashboardData(isRemoteSession bool) map[string]any {
 	snap := s.cfg.Snapshot()
 	stats := s.tools.Stats()
 	tok := s.cfg.GetToken()
@@ -365,6 +409,8 @@ func (s *Server) dashboardData() map[string]any {
 		"readOnly":          snap.ReadOnly,
 		"shellEnabled":      snap.ShellEnabled,
 		"lspEnabled":        snap.LSPEnabled,
+		"remoteDashboard":   snap.RemoteDashboard,
+		"isRemoteSession":   isRemoteSession,
 		"lspActive":         s.tools.LSPActiveStatus(),
 		"lspAvailable":      s.tools.LSPAvailableServers(),
 		"allowRawShell":     snap.AllowRawShell,
@@ -807,6 +853,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		ReadOnly             *bool    `json:"readOnly"`
 		ShellEnabled         *bool    `json:"shellEnabled"`
 		LSPEnabled           *bool    `json:"lspEnabled"`
+		RemoteDashboard      *bool    `json:"remoteDashboard"`
 		AllowRawShell        *bool    `json:"allowRawShell"`
 		SkipJail             *bool    `json:"skipJail"`
 		AllowedCommands      []string `json:"allowedCommands"`
@@ -827,12 +874,19 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			s.tools.StopAllLSP()
 		}
 	}
+	if body.RemoteDashboard != nil {
+		s.cfg.SetRemoteDashboard(*body.RemoteDashboard)
+		if !*body.RemoteDashboard {
+			s.revokeAllRemoteSessions()
+		}
+	}
 	snap := s.cfg.Snapshot()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":         true,
 		"readOnly":        snap.ReadOnly,
 		"shellEnabled":    snap.ShellEnabled,
 		"lspEnabled":      snap.LSPEnabled,
+		"remoteDashboard": snap.RemoteDashboard,
 		"allowRawShell":   snap.AllowRawShell,
 		"skipJail":        snap.SkipJail,
 		"allowedCommands": snap.AllowedCommands,

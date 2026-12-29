@@ -578,6 +578,8 @@
       $('togRO').checked = d.readOnly;
       $('togShell').checked = d.shellEnabled;
       if ($('togLSP')) $('togLSP').checked = !!d.lspEnabled;
+      if ($('togRemoteDash')) $('togRemoteDash').checked = !!d.remoteDashboard;
+      if ($('logoutForm')) $('logoutForm').style.display = d.isRemoteSession ? 'block' : 'none';
       if ($('lspDesc')) {
         const avail = Object.values(d.lspAvailable || {});
         const active = (d.lspActive || []).map((x) => x.language + ':' + x.binary);
@@ -784,6 +786,7 @@
   $('togRO').addEventListener('change', (e) => saveSetting('readOnly', e.target.checked));
   $('togShell').addEventListener('change', (e) => saveSetting('shellEnabled', e.target.checked));
   if ($('togLSP')) $('togLSP').addEventListener('change', (e) => saveSetting('lspEnabled', e.target.checked));
+  if ($('togRemoteDash')) $('togRemoteDash').addEventListener('change', (e) => saveSetting('remoteDashboard', e.target.checked));
   $('togRaw').addEventListener('change', (e) =>
     confirmToggle(
       e.target,

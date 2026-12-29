@@ -121,6 +121,9 @@ func main() {
 		jailPtr = &v
 	}
 	cfg.UpdateSettings(roPtr, shPtr, rawPtr, jailPtr, nil)
+	if opts.RemoteDashboard || os.Getenv("MCP_GATE_REMOTE_DASHBOARD") == "1" {
+		cfg.SetRemoteDashboard(true)
+	}
 	snap := cfg.Snapshot()
 	ro, sh, raw, jail := snap.ReadOnly, snap.ShellEnabled, snap.AllowRawShell, snap.SkipJail
 	_ = ro

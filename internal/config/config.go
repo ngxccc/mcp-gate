@@ -53,6 +53,7 @@ type Persistent struct {
 	ReadOnly         bool              `json:"readOnly,omitempty"`
 	ShellEnabled     bool              `json:"shellEnabled,omitempty"`
 	LSPEnabled       bool              `json:"lspEnabled,omitempty"`
+	RemoteDashboard  bool              `json:"remoteDashboard,omitempty"`
 	AllowedCommands  []string          `json:"allowedCommands,omitempty"`
 	RecentProjects   []string          `json:"recentProjects,omitempty"`
 	Workspaces       map[string]string `json:"workspaces,omitempty"`
@@ -85,6 +86,7 @@ type State struct {
 	ReadOnly         bool
 	ShellEnabled     bool
 	LSPEnabled       bool
+	RemoteDashboard  bool
 	AllowRawShell    bool
 	SkipJail         bool
 	AllowedCmds      []string
@@ -104,6 +106,7 @@ type Snapshot struct {
 	ReadOnly         bool
 	ShellEnabled     bool
 	LSPEnabled       bool
+	RemoteDashboard  bool
 	AllowRawShell    bool
 	SkipJail         bool
 	AllowedCommands  []string
@@ -170,6 +173,7 @@ func NewState(homeDir string) (*State, error) {
 	s.ReadOnly = p.ReadOnly
 	s.ShellEnabled = p.ShellEnabled
 	s.LSPEnabled = p.LSPEnabled
+	s.RemoteDashboard = p.RemoteDashboard
 	if len(p.AllowedCommands) > 0 {
 		s.AllowedCmds = normalizeCommands(p.AllowedCommands)
 	}
@@ -286,6 +290,7 @@ func (s *State) Snapshot() Snapshot {
 		ReadOnly:         s.ReadOnly,
 		ShellEnabled:     s.ShellEnabled,
 		LSPEnabled:       s.LSPEnabled,
+		RemoteDashboard:  s.RemoteDashboard,
 		AllowRawShell:    s.AllowRawShell,
 		SkipJail:         s.SkipJail,
 		AllowedCommands:  slices.Clone(s.AllowedCmds),
@@ -587,6 +592,13 @@ func (s *State) SetLSPEnabled(enabled bool) {
 	_ = s.savePersistent()
 }
 
+func (s *State) SetRemoteDashboard(enabled bool) {
+	s.mu.Lock()
+	s.RemoteDashboard = enabled
+	s.mu.Unlock()
+	_ = s.savePersistent()
+}
+
 func ValidatePublicURL(raw string) (string, error) {
 	s := strings.TrimRight(strings.TrimSpace(raw), "/")
 	u, err := url.Parse(s)
@@ -743,6 +755,7 @@ func (s *State) savePersistent() error {
 		ReadOnly:         s.ReadOnly,
 		ShellEnabled:     s.ShellEnabled,
 		LSPEnabled:       s.LSPEnabled,
+		RemoteDashboard:  s.RemoteDashboard,
 		AllowedCommands:  slices.Clone(s.AllowedCmds),
 		RecentProjects:   slices.Clone(s.Recents),
 		Workspaces:       wsCopy,
