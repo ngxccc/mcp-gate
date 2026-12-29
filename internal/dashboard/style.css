@@ -250,9 +250,7 @@ body {
     border-bottom: 1px solid var(--border);
     padding: 10px 14px;
     gap: 0;
-    background: color-mix(in srgb, var(--sidebar-bg) 92%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    background: var(--sidebar-bg);
   }
   .sidebar-top { padding: 0; }
   .mobile-actions { display: flex; align-items: center; gap: 6px; }
