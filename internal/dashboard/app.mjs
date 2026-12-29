@@ -579,6 +579,7 @@ import { bindRemoteAuth, renderRemoteAuth } from './remote-auth.mjs';
       if ($('togLSP')) $('togLSP').checked = !!d.lspEnabled;
       if ($('togRemoteDash')) $('togRemoteDash').checked = !!d.remoteDashboard;
       if ($('logoutForm')) $('logoutForm').style.display = d.isRemoteSession ? 'block' : 'none';
+      if ($('logoutFormMobile')) $('logoutFormMobile').style.display = d.isRemoteSession ? 'block' : 'none';
       renderRemoteAuth({ $, esc, fmtTime }, d);
       if ($('lspDesc')) {
         const avail = Object.values(d.lspAvailable || {});

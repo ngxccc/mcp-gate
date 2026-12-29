@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="mcp-gate-admin" content="__MCP_GATE_ADMIN__">
 <title>mcp-gate</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
@@ -25,6 +25,7 @@
       </div>
       <div class="mobile-actions">
         <button id="themeBtnMobile" class="theme-btn" type="button" aria-label="Toggle color theme">Theme</button>
+        <form method="POST" action="/dashboard/logout" id="logoutFormMobile" style="display:none"><button class="theme-btn" type="submit">Sign Out</button></form>
       </div>
     </div>
 
@@ -35,7 +36,8 @@
       </button>
       <button class="nav-item" type="button" role="tab" aria-selected="false" data-tab="security">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-        <span>Workspaces &amp; Security</span>
+        <span class="nav-lbl-full">Workspaces &amp; Security</span>
+        <span class="nav-lbl-short">Security</span>
         <span class="nav-badge" id="navWsBadge">0</span>
       </button>
       <button class="nav-item" type="button" role="tab" aria-selected="false" data-tab="skills">
@@ -45,7 +47,8 @@
       </button>
       <button class="nav-item" type="button" role="tab" aria-selected="false" data-tab="activity">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-        <span>Jobs &amp; Activity</span>
+        <span class="nav-lbl-full">Jobs &amp; Activity</span>
+        <span class="nav-lbl-short">Activity</span>
         <span class="nav-badge" id="navJobsBadge" style="display:none">0</span>
       </button>
     </nav>

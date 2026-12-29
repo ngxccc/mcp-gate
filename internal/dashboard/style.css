@@ -236,7 +236,9 @@ body {
 .tab-panel { display: none; flex-direction: column; gap: 14px; }
 .tab-panel.active { display: flex; }
 
-/* Responsive: collapse sidebar into top header + underline tabs */
+.nav-lbl-short { display: none; }
+
+/* Responsive: compact top bar + fixed bottom dock on mobile */
 @media (max-width: 860px) {
   .shell { grid-template-columns: 1fr; }
   .sidebar {
@@ -246,35 +248,73 @@ body {
     height: auto;
     border-right: none;
     border-bottom: 1px solid var(--border);
-    padding: 12px 14px 0;
-    gap: 10px;
+    padding: 10px 14px;
+    gap: 0;
+    background: color-mix(in srgb, var(--sidebar-bg) 92%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
   }
   .sidebar-top { padding: 0; }
-  .mobile-actions { display: flex; align-items: center; gap: 8px; }
+  .mobile-actions { display: flex; align-items: center; gap: 6px; }
   .sidebar-footer { display: none; }
   .nav {
-    flex-direction: row;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
-    overflow-x: auto;
-    padding-bottom: 0;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    background: color-mix(in srgb, var(--sidebar-bg) 94%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-top: 1px solid var(--border);
   }
+  .nav-lbl-full { display: none; }
+  .nav-lbl-short { display: inline; }
   .nav-item {
-    width: auto;
-    border: none;
-    border-bottom: 2px solid transparent;
-    border-radius: 0;
-    padding: 8px 10px 10px;
+    position: relative;
+    width: 100%;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    padding: 6px 4px;
+    font-size: 10.5px;
+    line-height: 1.15;
+    text-align: center;
     white-space: nowrap;
+    overflow: hidden;
   }
+  .nav-item svg { width: 18px; height: 18px; }
   .nav-item:hover { background: transparent; color: var(--foreground); }
   .nav-item.active {
-    background: transparent;
-    border-color: transparent;
-    border-bottom-color: var(--primary);
+    background: var(--secondary);
+    border-color: var(--border);
     color: var(--foreground);
   }
-  .nav-badge { margin-left: 4px; }
-  .main { padding: 16px 14px 40px; }
+  .nav-badge {
+    position: absolute;
+    top: 3px;
+    right: calc(50% - 22px);
+    margin-left: 0;
+    font-size: 9.5px;
+    line-height: 1.25;
+    padding: 0 5px;
+    min-width: 16px;
+    text-align: center;
+  }
+  .main {
+    padding: 14px 12px calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+  .card { padding: 14px; }
+  .ws-form { flex-wrap: wrap; }
+  .ws-name-input { max-width: none; flex: 1 1 120px; }
+  .seg { max-width: 100%; overflow-x: auto; }
 }
 
 .theme-btn {
