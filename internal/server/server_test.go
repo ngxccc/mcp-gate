@@ -394,12 +394,21 @@ func TestMCPSkillsResourcesPromptsAndAdminAPI(t *testing.T) {
 	}
 
 	// initialize advertises tools, resources, prompts (with listChanged) and skill instructions
-	initOut := callMCP(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`)
+	initOut := callMCP(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"test-client","version":"1.2.3"}}}`)
 	if !strings.Contains(initOut, `"resources"`) || !strings.Contains(initOut, `"prompts"`) || !strings.Contains(initOut, `"listChanged":true`) {
 		t.Fatalf("expected resources, prompts, and listChanged capabilities: %s", initOut)
 	}
 	if !strings.Contains(initOut, `"instructions"`) || !strings.Contains(initOut, "tdd") {
 		t.Fatalf("expected initialize instructions listing discovered skills: %s", initOut)
+	}
+	// Verify initialize recorded client protocolVersion in /api/dashboard
+	dashReq := httptest.NewRequest(http.MethodGet, "/api/dashboard", nil)
+	dashReq.Host = "127.0.0.1:9494"
+	dashReq.Header.Set("X-MCP-Gate-Admin", cfg.AdminSecret)
+	dashRec := httptest.NewRecorder()
+	h.ServeHTTP(dashRec, dashReq)
+	if !strings.Contains(dashRec.Body.String(), `"test-client"`) || !strings.Contains(dashRec.Body.String(), `"2025-11-25"`) {
+		t.Fatalf("expected mcpClients entry in /api/dashboard, got: %s", dashRec.Body.String())
 	}
 
 	// resources/list & resources/read

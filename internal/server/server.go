@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log"
 	"mcp-gate/internal/config"
 	"mcp-gate/internal/dashboard"
 	"mcp-gate/internal/security"
@@ -14,6 +15,7 @@ import (
 	"mcp-gate/internal/tunnel"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +29,14 @@ type sseSession struct {
 	done  chan struct{}
 }
 
+type mcpClientInfo struct {
+	Name            string `json:"name"`
+	Version         string `json:"version,omitempty"`
+	ProtocolVersion string `json:"protocolVersion"`
+	Method          string `json:"method"`
+	LastSeen        string `json:"lastSeen"`
+}
+
 type Server struct {
 	cfg       *config.State
 	tools     *tools.Registry
@@ -37,6 +47,7 @@ type Server struct {
 	mu             sync.Mutex
 	sseSessions    map[string]*sseSession
 	mcpSessions    map[string]time.Time
+	mcpClients     map[string]mcpClientInfo
 	inFlight       map[string]context.CancelFunc
 	remoteSessions map[string]time.Time
 	loginFailures  map[string]loginFailureWindow
@@ -53,6 +64,7 @@ func New(cfg *config.State, reg *tools.Registry, oauth *security.OAuthStore, tun
 		startedAt:      time.Now(),
 		sseSessions:    make(map[string]*sseSession),
 		mcpSessions:    make(map[string]time.Time),
+		mcpClients:     make(map[string]mcpClientInfo),
 		inFlight:       make(map[string]context.CancelFunc),
 		remoteSessions: make(map[string]time.Time),
 		loginFailures:  make(map[string]loginFailureWindow),
@@ -473,7 +485,40 @@ func (s *Server) dashboardData(isRemoteSession bool) map[string]any {
 		"localMcpUrl":          localMcpURL,
 		"oauthClients":         s.oauth.ListClients(),
 		"oauthPending":         s.oauth.ListPendingRequests(),
+		"mcpClients":           s.listMCPClients(),
 	}
+}
+
+func (s *Server) recordMCPClient(name, version, protocolVersion, method string) {
+	if name == "" {
+		name = "unknown"
+	}
+	key := name + "@" + protocolVersion + ":" + method
+	s.mu.Lock()
+	s.mcpClients[key] = mcpClientInfo{
+		Name:            name,
+		Version:         version,
+		ProtocolVersion: protocolVersion,
+		Method:          method,
+		LastSeen:        time.Now().UTC().Format(time.RFC3339),
+	}
+	s.mu.Unlock()
+}
+
+func (s *Server) listMCPClients() []mcpClientInfo {
+	s.mu.Lock()
+	out := make([]mcpClientInfo, 0, len(s.mcpClients))
+	for _, c := range s.mcpClients {
+		out = append(out, c)
+	}
+	s.mu.Unlock()
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].LastSeen != out[j].LastSeen {
+			return out[i].LastSeen > out[j].LastSeen
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
 }
 
 // ---------------------------------------------------------------------------
@@ -1008,12 +1053,21 @@ func (s *Server) handleRPC(ctx context.Context, baseURL string, msg rpcMsg) map[
 	case "initialize":
 		var p struct {
 			ProtocolVersion string `json:"protocolVersion"`
+			ClientInfo      struct {
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			} `json:"clientInfo"`
 		}
 		_ = json.Unmarshal(msg.Params, &p)
-		pv := p.ProtocolVersion
+		reqPV := strings.TrimSpace(p.ProtocolVersion)
+		pv := reqPV
 		if pv == "" {
 			pv = "2025-03-26"
 		}
+		clientName := strings.TrimSpace(p.ClientInfo.Name)
+		clientVer := strings.TrimSpace(p.ClientInfo.Version)
+		s.recordMCPClient(clientName, clientVer, pv, "initialize")
+		log.Printf("[mcp] initialize client=%s version=%s protocolVersion=%s", clientName, clientVer, pv)
 		res := map[string]any{
 			"protocolVersion": pv,
 			"capabilities": map[string]any{
@@ -1163,6 +1217,10 @@ func (s *Server) handleRPC(ctx context.Context, baseURL string, msg rpcMsg) map[
 			"isError": false,
 		})
 	default:
+		if strings.HasPrefix(msg.Method, "server/") || msg.Method == "subscriptions/listen" {
+			s.recordMCPClient("probe", "", "2026-07-28?", msg.Method)
+			log.Printf("[mcp] unsupported method=%s", msg.Method)
+		}
 		if len(msg.ID) == 0 || string(msg.ID) == "null" {
 			return nil
 		}
