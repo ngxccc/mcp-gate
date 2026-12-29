@@ -338,15 +338,15 @@ func withSkillEnumSchema(base map[string]any, desc string, skills []SkillMeta) (
 	}
 	switch {
 	case userCount > 0 && hasRouter:
-		desc = fmt.Sprintf(`Load workflow skill SKILL.md. For non-trivial/multi-step tasks call read_skill("skill-router") FIRST. Auto (%d): %s. User-invoked (%d): do NOT auto-invoke unless user names one or skill-router routes to it.`,
+		desc = fmt.Sprintf(`Call read_skill("skill-router") first for complex tasks. Auto (%d): %s. User-invoked (%d): explicit/routed only.`,
 			len(autoNames), autoLabel, userCount)
 	case userCount > 0 && len(autoNames) > 0:
-		desc = fmt.Sprintf(`Load workflow skill SKILL.md before matching tasks. Auto (%d): %s. User-invoked (%d): do NOT auto-invoke unless user names one.`,
+		desc = fmt.Sprintf(`Load matching skill first. Auto (%d): %s. User-invoked (%d): explicit only.`,
 			len(autoNames), autoLabel, userCount)
 	case userCount > 0:
-		desc = fmt.Sprintf(`Load workflow skill SKILL.md (%d user-invoked): do NOT auto-invoke unless user names one.`, userCount)
+		desc = fmt.Sprintf(`Load skill SKILL.md (%d user-invoked): explicit only.`, userCount)
 	case hasRouter:
-		desc = fmt.Sprintf(`%s For non-trivial/multi-step tasks call read_skill("skill-router") FIRST. (%d skills available)`, desc, len(names))
+		desc = fmt.Sprintf(`Call read_skill("skill-router") first for complex tasks. (%d skills available)`, len(names))
 	default:
 		desc = fmt.Sprintf("%s (%d skills available)", desc, len(names))
 	}

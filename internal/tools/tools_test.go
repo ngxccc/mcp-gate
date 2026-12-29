@@ -479,9 +479,9 @@ func TestSkillInvocationClassificationAndRouter(t *testing.T) {
 			continue
 		}
 		for _, want := range []string{
-			`read_skill("skill-router") FIRST`,
+			`Call read_skill("skill-router") first for complex tasks.`,
 			"Auto (2): diagnosing-bugs, skill-router.",
-			"User-invoked (1): do NOT auto-invoke",
+			"User-invoked (1): explicit/routed only.",
 		} {
 			if !strings.Contains(tm.Description, want) {
 				t.Fatalf("expected %q in read_skill description, got %q", want, tm.Description)
