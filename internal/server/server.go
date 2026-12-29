@@ -490,11 +490,18 @@ func (s *Server) dashboardData(isRemoteSession bool) map[string]any {
 }
 
 func (s *Server) recordMCPClient(name, version, protocolVersion, method string) {
+	s.recordMCPClientOnce(name, version, protocolVersion, method)
+}
+
+// recordMCPClientOnce records a client observation and returns true if this
+// (name, protocolVersion, method) tuple was not previously recorded.
+func (s *Server) recordMCPClientOnce(name, version, protocolVersion, method string) bool {
 	if name == "" {
 		name = "unknown"
 	}
 	key := name + "@" + protocolVersion + ":" + method
 	s.mu.Lock()
+	_, exists := s.mcpClients[key]
 	s.mcpClients[key] = mcpClientInfo{
 		Name:            name,
 		Version:         version,
@@ -503,6 +510,30 @@ func (s *Server) recordMCPClient(name, version, protocolVersion, method string) 
 		LastSeen:        time.Now().UTC().Format(time.RFC3339),
 	}
 	s.mu.Unlock()
+	return !exists
+}
+
+func sanitizeLogVal(s string) string {
+	s = strings.TrimSpace(s)
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
+	return s
+}
+
+func extractMetaProtocolVersion(params json.RawMessage) string {
+	if len(params) == 0 {
+		return ""
+	}
+	var wrap struct {
+		Meta map[string]any `json:"_meta"`
+	}
+	if err := json.Unmarshal(params, &wrap); err != nil || wrap.Meta == nil {
+		return ""
+	}
+	if v, ok := wrap.Meta["io.modelcontextprotocol/protocolVersion"].(string); ok {
+		return strings.TrimSpace(v)
+	}
+	return ""
 }
 
 func (s *Server) listMCPClients() []mcpClientInfo {
@@ -1310,7 +1341,26 @@ func (s *Server) handleMCPPost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sessionID := r.Header.Get("Mcp-Session-Id")
+	hdrPV := sanitizeLogVal(r.Header.Get("Mcp-Protocol-Version"))
+	ua := sanitizeLogVal(r.UserAgent())
 	for _, m := range msgs {
+		metaPV := sanitizeLogVal(extractMetaProtocolVersion(m.Params))
+		method := sanitizeLogVal(m.Method)
+		if hdrPV != "" || metaPV != "" {
+			pv := metaPV
+			if pv == "" {
+				pv = hdrPV
+			}
+			if s.recordMCPClientOnce(ua, "", pv, method) {
+				//nolint:gosec // values are CR/LF-stripped and quoted via %q
+				log.Printf("[mcp] request method=%q hdrVersion=%q metaVersion=%q hasSession=%v ua=%q", method, hdrPV, metaPV, sessionID != "", ua)
+			}
+		} else if m.Method != "initialize" {
+			if s.recordMCPClientOnce(ua, "", "unspecified", method) {
+				//nolint:gosec // values are CR/LF-stripped and quoted via %q
+				log.Printf("[mcp] request method=%q hdrVersion=\"\" metaVersion=\"\" hasSession=%v ua=%q", method, sessionID != "", ua)
+			}
+		}
 		if m.Method == "initialize" {
 			if sid, err := config.RandomHex(16); err == nil {
 				sessionID = sid
