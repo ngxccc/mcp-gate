@@ -366,12 +366,14 @@ func (r *Registry) shellTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "execute_command",
-			Description: "Run a single allowlisted command in the project folder.",
+			Description: "Run one allowlisted command.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"command":    map[string]any{"type": "string"},
 					"timeout_ms": map[string]any{"type": "integer"},
+					"maxChars":   map[string]any{"type": "integer"},
+					"spill":      map[string]any{"type": "boolean"},
 				},
 				"required": []string{"command"},
 			},
@@ -381,9 +383,21 @@ func (r *Registry) shellTools() []ToolDef {
 				a, err := decodeArgs[struct {
 					Command   string `json:"command"`
 					TimeoutMS int    `json:"timeout_ms"`
+					MaxChars  int    `json:"maxChars"`
+					Spill     bool   `json:"spill"`
 				}](raw)
 				if err != nil {
 					return "", err
+				}
+				budget := a.MaxChars
+				if budget <= 0 {
+					budget = DefaultInlineBytes
+				}
+				if budget < 256 {
+					budget = 256
+				}
+				if budget > MaxInlineOverride {
+					budget = MaxInlineOverride
 				}
 				res, err := r.execSingleCommand(ctx, a.Command, a.TimeoutMS)
 				if err != nil {
@@ -393,12 +407,19 @@ func (r *Registry) shellTools() []ToolDef {
 				if out == "" {
 					out = "(no output)"
 				}
-				return foldHeadTailCtx(ctx, fmt.Sprintf("Exit code: %d (%dms)\n\n%s", res.ExitCode, res.MS, out), DefaultInlineBytes, 0.25), nil
+				return applyInlineBudget(ctx, r, fmt.Sprintf("Exit code: %d (%dms)\n\n%s", res.ExitCode, res.MS, out), budgetOpts{
+					maxBytes:     budget,
+					headTail:     true,
+					headRatio:    0.25,
+					spill:        a.Spill,
+					spillTag:     "execute_command",
+					recoveryHint: "pass maxChars or spill:true",
+				}), nil
 			},
 		},
 		{
 			Name:        "run_checks",
-			Description: "Run parallel non-interactive commands with compact output and head-tail failure folding.",
+			Description: "Run parallel checks with folded output.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -461,14 +482,12 @@ func (r *Registry) shellTools() []ToolDef {
 				if budget > MaxInlineOverride {
 					budget = MaxInlineOverride
 				}
-				perCmdBudget := (budget - 128*len(a.Commands)) / len(a.Commands)
-				if perCmdBudget < 600 {
-					perCmdBudget = 600
+				type checkOutcome struct {
+					header    string
+					body      string
+					needsBody bool
 				}
-				if perCmdBudget > 2500 {
-					perCmdBudget = 2500
-				}
-				results := make([]string, len(a.Commands))
+				outcomes := make([]checkOutcome, len(a.Commands))
 				var wg sync.WaitGroup
 				sem := make(chan struct{}, conc)
 				for i, c := range a.Commands {
@@ -486,11 +505,11 @@ func (r *Registry) shellTools() []ToolDef {
 						}
 						res, err := r.execSingleCommand(ctx, command, timeoutMS)
 						if err != nil {
-							results[idx] = fmt.Sprintf("FAIL %s: %v", name, err)
+							outcomes[idx] = checkOutcome{header: fmt.Sprintf("FAIL %s: %v", name, err)}
 							return
 						}
 						if res.ExitCode == 0 && a.OutputMode != "full" {
-							results[idx] = fmt.Sprintf("PASS %s (%dms)", name, res.MS)
+							outcomes[idx] = checkOutcome{header: fmt.Sprintf("PASS %s (%dms)", name, res.MS)}
 							return
 						}
 						label := "PASS"
@@ -501,10 +520,44 @@ func (r *Registry) shellTools() []ToolDef {
 						if body == "" {
 							body = "(no output)"
 						}
-						results[idx] = fmt.Sprintf("%s %s (%dms)\n%s", label, name, res.MS, foldHeadTailCtx(ctx, body, perCmdBudget, 0.25))
+						outcomes[idx] = checkOutcome{
+							header:    fmt.Sprintf("%s %s (%dms)", label, name, res.MS),
+							body:      body,
+							needsBody: true,
+						}
 					}(i, c.Name, c.Command, c.TimeoutSec)
 				}
 				wg.Wait()
+				fullParts := make([]string, len(outcomes))
+				usedHeader := 0
+				verboseCount := 0
+				for i, o := range outcomes {
+					if o.needsBody {
+						fullParts[i] = o.header + "\n" + o.body
+						usedHeader += len(o.header) + 3
+						verboseCount++
+					} else {
+						fullParts[i] = o.header
+						usedHeader += len(o.header) + 2
+					}
+				}
+				fullJoined := strings.Join(fullParts, "\n\n")
+				results := fullParts
+				if verboseCount > 0 && len(fullJoined) > budget {
+					avail := budget - usedHeader
+					perBody := avail / verboseCount
+					if perBody < 600 {
+						perBody = 600
+					}
+					results = make([]string, len(outcomes))
+					for i, o := range outcomes {
+						if !o.needsBody {
+							results[i] = o.header
+							continue
+						}
+						results[i] = o.header + "\n" + foldHeadTailCtx(ctx, o.body, perBody, 0.25)
+					}
+				}
 				return applyInlineBudget(ctx, r, strings.Join(results, "\n\n"), budgetOpts{
 					maxBytes:     budget,
 					headTail:     true,

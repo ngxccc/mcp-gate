@@ -373,6 +373,88 @@ func TestNoisyFailure(t *testing.T) {
 	}
 }
 
+func TestRunChecksDynamicBudgetAndExecuteCommandOverride(t *testing.T) {
+	reg, cfg, dir := newTestRegistry(t)
+	ctx := context.Background()
+	ro, sh := false, true
+	cfg.UpdateSettings(&ro, &sh, nil, nil, []string{"go"})
+
+	_ = os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module budgetdemo\n\ngo 1.24\n"), 0o644)
+	testSrc := `package budgetdemo
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestPass(t *testing.T) {}
+
+func TestFailMedium(t *testing.T) {
+	for i := 0; i < 80; i++ {
+		fmt.Printf("mid line %03d: 0123456789abcdef0123456789abcdef0123456789\n", i)
+	}
+	t.Fatal("MEDIUM_FAIL_END")
+}
+`
+	_ = os.WriteFile(filepath.Join(dir, "demo_test.go"), []byte(testSrc), 0o644)
+
+	// 1. In a 3-check batch (2 PASS + 1 FAIL ~4.6 KB), the failing command must NOT be
+	// choked by the old 2500 B per-command cap because the total fits in DefaultInlineBytes (8.8 KB).
+	out, err := reg.Call(ctx, "run_checks", json.RawMessage(`{
+		"commands": [
+			{"name":"p1","command":"go test -run TestPass ./..."},
+			{"name":"p2","command":"go test -run TestPass ./..."},
+			{"name":"f1","command":"go test -v -run TestFailMedium ./..."}
+		]
+	}`))
+	if err != nil {
+		t.Fatalf("run_checks failed: %v", err)
+	}
+	if strings.Contains(out, "folded ") || strings.Contains(out, "[truncated") {
+		t.Fatalf("expected single failing check (~4.6 KB) in 3-check batch not to truncate:\n%s", out)
+	}
+	if !strings.Contains(out, "mid line 040") || !strings.Contains(out, "MEDIUM_FAIL_END") {
+		t.Fatalf("expected full middle and tail output from failing check:\n%s", out)
+	}
+
+	// 2. execute_command honors maxChars above DefaultInlineBytes and spill:true.
+	bigTest := `package budgetdemo
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestBig(t *testing.T) {
+	for i := 0; i < 240; i++ {
+		fmt.Printf("big line %03d: 0123456789abcdef0123456789abcdef0123456789\n", i)
+	}
+}
+`
+	_ = os.WriteFile(filepath.Join(dir, "big_test.go"), []byte(bigTest), 0o644)
+	wideOut, err := reg.Call(ctx, "execute_command", json.RawMessage(`{
+		"command":"go test -v -run TestBig ./...",
+		"maxChars":20000
+	}`))
+	if err != nil {
+		t.Fatalf("execute_command maxChars=20000 failed: %v", err)
+	}
+	if strings.Contains(wideOut, "[truncated") {
+		t.Fatalf("expected execute_command with maxChars=20000 not to truncate (len=%d)", len(wideOut))
+	}
+	spilledOut, err := reg.Call(ctx, "execute_command", json.RawMessage(`{
+		"command":"go test -v -run TestBig ./...",
+		"maxChars":1500,
+		"spill":true
+	}`))
+	if err != nil {
+		t.Fatalf("execute_command spill failed: %v", err)
+	}
+	if !strings.Contains(spilledOut, ".mcp-gate/spill/") {
+		t.Fatalf("expected spill path in execute_command output:\n%s", spilledOut)
+	}
+}
+
 func TestReadSlicesNextRangeHint(t *testing.T) {
 	kept := "### internal/app.go:1-120 (of 300)\n   1 | package app\n   2 | \n  45 | func foo() {}"
 	got := readSlicesNextRangeHint(kept)
