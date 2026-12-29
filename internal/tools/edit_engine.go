@@ -444,6 +444,41 @@ func reindentReplacement(repl, targetIndent, fileIndent string) string {
 
 // findNormalizedLineBlock matches whole-line blocks under confusable/trailing-ws
 // and common-indent normalization, preserving the file's actual indentation.
+// lazyLineCache caches per-line normalizations only after a candidate window
+// matches its first line, avoiding slice allocation on typical files where
+// windows mismatch immediately while staying O(W+K) on repeated-prefix files.
+type lazyLineCache struct {
+	lines []string
+	start int // 0-based start index in lines
+	win   int
+	fn    func(string) string
+	vals  []string
+	done  []bool
+}
+
+func (c *lazyLineCache) get(offset int) string {
+	if c.vals != nil && c.done[offset] {
+		return c.vals[offset]
+	}
+	v := c.fn(c.lines[c.start+offset])
+	if c.vals != nil {
+		c.vals[offset] = v
+		c.done[offset] = true
+	}
+	return v
+}
+
+func (c *lazyLineCache) enable(offset int, val string) {
+	if c.vals == nil && c.win > 0 {
+		c.vals = make([]string, c.win)
+		c.done = make([]bool, c.win)
+	}
+	if c.vals != nil {
+		c.vals[offset] = val
+		c.done[offset] = true
+	}
+}
+
 func findNormalizedLineBlock(content string, fileLines []string, offsets []int, startLine, endLine int, target, repl string) []resolvedSpan {
 	hadTrailingNL := strings.HasSuffix(target, "\n")
 	trimTarget := target
@@ -462,10 +497,11 @@ func findNormalizedLineBlock(content string, fileLines []string, offsets []int, 
 		normTarget[i] = normalizeConfusables(stripped)
 	}
 
-	winLen := endLine - startLine + 1
-	normCand := make([]string, max(winLen, 0))
-	for i := 0; i < winLen; i++ {
-		normCand[i] = normalizeConfusables(fileLines[startLine-1+i])
+	cache := lazyLineCache{
+		lines: fileLines,
+		start: startLine - 1,
+		win:   endLine - startLine + 1,
+		fn:    normalizeConfusables,
 	}
 
 	var hits []resolvedSpan
@@ -474,9 +510,16 @@ func findNormalizedLineBlock(content string, fileLines []string, offsets []int, 
 		cand := fileLines[sLine-1 : sLine-1+len(tLines)]
 		fileIndent := commonIndent(cand)
 		baseIdx := sLine - startLine
+		firstNorm := cache.get(baseIdx)
+		if strings.TrimPrefix(firstNorm, fileIndent) != normTarget[0] {
+			continue
+		}
+		if len(tLines) > 1 {
+			cache.enable(baseIdx, firstNorm)
+		}
 		matched := true
-		for k := 0; k < len(tLines); k++ {
-			if strings.TrimPrefix(normCand[baseIdx+k], fileIndent) != normTarget[k] {
+		for k := 1; k < len(tLines); k++ {
+			if strings.TrimPrefix(cache.get(baseIdx+k), fileIndent) != normTarget[k] {
 				matched = false
 				break
 			}
@@ -534,10 +577,13 @@ func findTrimmedLineBlock(content string, fileLines []string, offsets []int, sta
 		normTarget[i] = strings.TrimSpace(normalizeConfusables(l))
 	}
 
-	winLen := endLine - startLine + 1
-	normCand := make([]string, max(winLen, 0))
-	for i := 0; i < winLen; i++ {
-		normCand[i] = strings.TrimSpace(normalizeConfusables(fileLines[startLine-1+i]))
+	cache := lazyLineCache{
+		lines: fileLines,
+		start: startLine - 1,
+		win:   endLine - startLine + 1,
+		fn: func(s string) string {
+			return strings.TrimSpace(normalizeConfusables(s))
+		},
 	}
 
 	targetIndent := commonIndent(tLines)
@@ -546,9 +592,16 @@ func findTrimmedLineBlock(content string, fileLines []string, offsets []int, sta
 	for sLine := startLine; sLine <= maxStart; sLine++ {
 		cand := fileLines[sLine-1 : sLine-1+len(tLines)]
 		baseIdx := sLine - startLine
+		firstNorm := cache.get(baseIdx)
+		if firstNorm != normTarget[0] {
+			continue
+		}
+		if len(tLines) > 1 {
+			cache.enable(baseIdx, firstNorm)
+		}
 		matched := true
-		for k := 0; k < len(tLines); k++ {
-			if normCand[baseIdx+k] != normTarget[k] {
+		for k := 1; k < len(tLines); k++ {
+			if cache.get(baseIdx+k) != normTarget[k] {
 				matched = false
 				break
 			}
@@ -600,10 +653,11 @@ func findCollapsedWhitespaceLineBlock(content string, fileLines []string, offset
 		return nil
 	}
 
-	winLen := endLine - startLine + 1
-	normCand := make([]string, max(winLen, 0))
-	for i := 0; i < winLen; i++ {
-		normCand[i] = collapseHorizontalWS(fileLines[startLine-1+i])
+	cache := lazyLineCache{
+		lines: fileLines,
+		start: startLine - 1,
+		win:   endLine - startLine + 1,
+		fn:    collapseHorizontalWS,
 	}
 
 	targetIndent := commonIndent(tLines)
@@ -612,9 +666,16 @@ func findCollapsedWhitespaceLineBlock(content string, fileLines []string, offset
 	for sLine := startLine; sLine <= maxStart; sLine++ {
 		cand := fileLines[sLine-1 : sLine-1+len(tLines)]
 		baseIdx := sLine - startLine
+		firstNorm := cache.get(baseIdx)
+		if firstNorm != normTarget[0] {
+			continue
+		}
+		if len(tLines) > 1 {
+			cache.enable(baseIdx, firstNorm)
+		}
 		matched := true
-		for k := 0; k < len(tLines); k++ {
-			if normCand[baseIdx+k] != normTarget[k] {
+		for k := 1; k < len(tLines); k++ {
+			if cache.get(baseIdx+k) != normTarget[k] {
 				matched = false
 				break
 			}
