@@ -240,11 +240,16 @@ body {
 
 /* Responsive: compact top bar + fixed bottom dock on mobile */
 @media (max-width: 860px) {
-  .shell { grid-template-columns: 1fr; }
+  .shell {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+  }
   .sidebar {
     position: sticky;
     top: 0;
     z-index: 20;
+    flex: 0 0 auto;
     height: auto;
     border-right: none;
     border-bottom: 1px solid var(--border);
@@ -307,6 +312,7 @@ body {
     text-align: center;
   }
   .main {
+    flex: 1 0 auto;
     padding: 14px 12px calc(84px + env(safe-area-inset-bottom, 0px));
   }
   .card { padding: 14px; }
