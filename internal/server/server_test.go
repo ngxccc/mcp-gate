@@ -392,10 +392,13 @@ func TestMCPSkillsResourcesPromptsAndAdminAPI(t *testing.T) {
 		return rec.Body.String()
 	}
 
-	// initialize advertises tools, resources, prompts
+	// initialize advertises tools, resources, prompts (with listChanged) and skill instructions
 	initOut := callMCP(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`)
-	if !strings.Contains(initOut, `"resources"`) || !strings.Contains(initOut, `"prompts"`) {
-		t.Fatalf("expected resources & prompts capabilities: %s", initOut)
+	if !strings.Contains(initOut, `"resources"`) || !strings.Contains(initOut, `"prompts"`) || !strings.Contains(initOut, `"listChanged":true`) {
+		t.Fatalf("expected resources, prompts, and listChanged capabilities: %s", initOut)
+	}
+	if !strings.Contains(initOut, `"instructions"`) || !strings.Contains(initOut, "tdd") {
+		t.Fatalf("expected initialize instructions listing discovered skills: %s", initOut)
 	}
 
 	// resources/list & resources/read

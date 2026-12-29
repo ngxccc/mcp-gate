@@ -260,11 +260,45 @@ func (r *Registry) ReadSkill(name, relFile string) (string, SkillMeta, string, e
 	return text, *found, rel, nil
 }
 
+// SkillInstructions builds a compact, category-grouped MCP initialize
+// instructions block advertising available skills so agents call read_skill
+// proactively without spending an extra list_skills round-trip.
+func (r *Registry) SkillInstructions() string {
+	skills := r.DiscoverSkills()
+	if len(skills) == 0 {
+		return ""
+	}
+	byCat := make(map[string][]string)
+	for _, s := range skills {
+		cat := strings.TrimSpace(s.Category)
+		if cat == "" {
+			cat = "general"
+		}
+		byCat[cat] = append(byCat[cat], s.Name)
+	}
+	cats := make([]string, 0, len(byCat))
+	for c := range byCat {
+		cats = append(cats, c)
+	}
+	sort.Strings(cats)
+
+	var b strings.Builder
+	b.WriteString("Workflow skills are available via read_skill(name) (or searchable via list_skills(query)).\n")
+	b.WriteString("Before starting a non-trivial task matching any skill below (e.g. architecture, debugging, code review, TDD, security, refactoring, UI, git/PR), call read_skill(name) FIRST and follow its workflow.\n")
+	fmt.Fprintf(&b, "Available skills (%d):", len(skills))
+	for _, c := range cats {
+		names := byCat[c]
+		sort.Strings(names)
+		fmt.Fprintf(&b, "\n- %s: %s", c, strings.Join(names, ", "))
+	}
+	return b.String()
+}
+
 func (r *Registry) skillTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "list_skills",
-			Description: "List read-only skills from global skillsDirs.",
+			Description: "Search workflow skills by query or category.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -313,7 +347,7 @@ func (r *Registry) skillTools() []ToolDef {
 		},
 		{
 			Name:        "read_skill",
-			Description: "Read a skill's SKILL.md or relative reference/script file.",
+			Description: "Load matching workflow skill SKILL.md before starting tasks.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

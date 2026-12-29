@@ -792,6 +792,7 @@ func (s *Server) handleAddSkillsDir(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": err.Error()})
 		return
 	}
+	s.notifySkillCatalogChanged()
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "path": abs, "skillsDirs": s.cfg.GetSkillsDirs()})
 }
 
@@ -808,7 +809,37 @@ func (s *Server) handleRemoveSkillsDir(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": err.Error()})
 		return
 	}
+	s.notifySkillCatalogChanged()
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "skillsDirs": s.cfg.GetSkillsDirs()})
+}
+
+func (s *Server) notifySkillCatalogChanged() {
+	s.broadcastNotification("notifications/tools/list_changed")
+	s.broadcastNotification("notifications/resources/list_changed")
+	s.broadcastNotification("notifications/prompts/list_changed")
+}
+
+func (s *Server) broadcastNotification(method string) {
+	payload, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"method":  method,
+	})
+	if err != nil {
+		return
+	}
+	msg := string(payload)
+	s.mu.Lock()
+	sessions := make([]*sseSession, 0, len(s.sseSessions))
+	for _, sess := range s.sseSessions {
+		sessions = append(sessions, sess)
+	}
+	s.mu.Unlock()
+	for _, sess := range sessions {
+		select {
+		case sess.ch <- msg:
+		default:
+		}
+	}
 }
 
 func (s *Server) handleSetTunnel(w http.ResponseWriter, r *http.Request) {
@@ -948,19 +979,23 @@ func (s *Server) handleRPC(ctx context.Context, baseURL string, msg rpcMsg) map[
 		if pv == "" {
 			pv = "2025-03-26"
 		}
-		return reply(map[string]any{
+		res := map[string]any{
 			"protocolVersion": pv,
 			"capabilities": map[string]any{
-				"tools":     map[string]any{},
-				"resources": map[string]any{},
-				"prompts":   map[string]any{},
+				"tools":     map[string]any{"listChanged": true},
+				"resources": map[string]any{"listChanged": true},
+				"prompts":   map[string]any{"listChanged": true},
 			},
 			"serverInfo": map[string]any{
 				"name":    "mcp-gate",
 				"title":   "MCP Gate",
 				"version": config.Version,
 			},
-		})
+		}
+		if inst := s.tools.SkillInstructions(); inst != "" {
+			res["instructions"] = inst
+		}
+		return reply(res)
 	case "notifications/initialized":
 		return nil
 	case "notifications/cancelled":

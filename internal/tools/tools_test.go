@@ -395,6 +395,33 @@ func TestSkillsDiscoveryFilteringAndJail(t *testing.T) {
 	if _, err := reg.Call(ctx, "read_skill", json.RawMessage(`{"name":"tdd","file":"../../etc/passwd"}`)); err == nil {
 		t.Fatal("expected traversal outside skill dir to fail even when SkipJail is true")
 	}
+
+	// SkillInstructions builds a compact category-grouped catalog for MCP initialize.
+	inst := reg.SkillInstructions()
+	if !strings.Contains(inst, "Available skills (2):") || !strings.Contains(inst, "tdd") || !strings.Contains(inst, "unslop") {
+		t.Fatalf("unexpected SkillInstructions:\n%s", inst)
+	}
+
+	// Registry.List dynamically populates read_skill.name enum with discovered skills.
+	var foundReadSkill bool
+	for _, tm := range reg.List() {
+		if tm.Name != "read_skill" {
+			continue
+		}
+		foundReadSkill = true
+		if !strings.Contains(tm.Description, "(2 skills available)") {
+			t.Fatalf("expected skill count in read_skill description, got %q", tm.Description)
+		}
+		props, _ := tm.InputSchema["properties"].(map[string]any)
+		nameProp, _ := props["name"].(map[string]any)
+		enumVals, _ := nameProp["enum"].([]string)
+		if len(enumVals) != 2 {
+			t.Fatalf("expected 2 enum skill names on read_skill, got %+v", enumVals)
+		}
+	}
+	if !foundReadSkill {
+		t.Fatal("read_skill missing from Registry.List()")
+	}
 }
 
 func TestToolAnnotationsAndDynamicFiltering(t *testing.T) {

@@ -282,6 +282,7 @@ func (r *Registry) List() []ToolMeta {
 			continue
 		}
 		schema := t.InputSchema
+		desc := t.Description
 		if !t.NoWorkspace {
 			if r.allowAnyCwd {
 				schema = withCwdSchema(t.InputSchema)
@@ -289,9 +290,14 @@ func (r *Registry) List() []ToolMeta {
 				schema = withWorkspaceSchema(t.InputSchema, wsDesc, multiWS)
 			}
 		}
+		if t.Name == "read_skill" {
+			if skills := r.DiscoverSkills(); len(skills) > 0 {
+				schema, desc = withSkillEnumSchema(schema, desc, skills)
+			}
+		}
 		out = append(out, ToolMeta{
 			Name:        t.Name,
-			Description: t.Description,
+			Description: desc,
 			InputSchema: schema,
 			Annotations: map[string]any{
 				"readOnlyHint":    t.ReadOnly,
@@ -301,6 +307,34 @@ func (r *Registry) List() []ToolMeta {
 		})
 	}
 	return out
+}
+
+func withSkillEnumSchema(base map[string]any, desc string, skills []SkillMeta) (map[string]any, string) {
+	names := make([]string, len(skills))
+	for i, s := range skills {
+		names[i] = s.Name
+	}
+	desc = fmt.Sprintf("%s (%d skills available)", desc, len(names))
+	if len(names) > 128 {
+		return base, desc
+	}
+	schema := maps.Clone(base)
+	if schema == nil {
+		schema = map[string]any{"type": "object"}
+	}
+	var props map[string]any
+	if existing, ok := schema["properties"].(map[string]any); ok {
+		props = maps.Clone(existing)
+	} else {
+		props = make(map[string]any)
+	}
+	nameProp := map[string]any{
+		"type": "string",
+		"enum": names,
+	}
+	props["name"] = nameProp
+	schema["properties"] = props
+	return schema, desc
 }
 
 func withWorkspaceSchema(base map[string]any, desc string, required bool) map[string]any {
