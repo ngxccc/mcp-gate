@@ -1,6 +1,6 @@
 package dashboard
 
-import _ "embed"
+import "embed"
 
 //go:generate go run gen_icons.go
 
@@ -15,6 +15,9 @@ var AppMJS string
 
 //go:embed remote-auth.mjs
 var RemoteAuthMJS string
+
+//go:embed kit/* vendor/*
+var Assets embed.FS
 
 //go:embed icon.svg
 var IconSVG []byte

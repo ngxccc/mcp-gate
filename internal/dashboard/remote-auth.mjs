@@ -1,3 +1,5 @@
+import { html, render, EmptyState } from './kit/ui.mjs';
+
 let lastPublicUrl = '';
 
 function b64uToBuf(s) {
@@ -52,17 +54,23 @@ export function renderRemoteAuth({ $, esc, fmtTime }, d) {
     $('passkeyCountPill').textContent = `${pks.length} passkey${pks.length === 1 ? '' : 's'}`;
   }
   if ($('passkeyList')) {
-    $('passkeyList').innerHTML = pks.length
-      ? pks.map((pk) =>
-          '<div class="ws-item">' +
-            '<div class="ws-meta">' +
-              '<span class="ws-badge">' + esc(pk.name || 'Passkey') + '</span>' +
-              '<span class="ws-path mono muted">Added ' + esc(fmtTime(pk.createdAt)) + '</span>' +
-            '</div>' +
-            '<button class="danger ws-rm-btn" data-passkey-remove="' + esc(pk.id) + '">Remove</button>' +
-          '</div>'
-        ).join('')
-      : '<div class="muted">No passkeys registered yet.</div>';
+    const listEl = $('passkeyList');
+    render(
+      pks.length
+        ? html`${pks.map(
+            (pk) => html`
+              <div class="ws-item" key=${pk.id}>
+                <div class="ws-meta">
+                  <span class="ws-badge">${pk.name || 'Passkey'}</span>
+                  <span class="ws-path mono muted">${`Added ${fmtTime(pk.createdAt)}`}</span>
+                </div>
+                <button class="danger ws-rm-btn" data-passkey-remove=${pk.id}>Remove</button>
+              </div>
+            `,
+          )}`
+        : html`<${EmptyState} text="No passkeys registered yet." />`,
+      listEl,
+    );
   }
 }
 

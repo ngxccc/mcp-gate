@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"io/fs"
 	"log"
 	"mcp-gate/internal/config"
 	"mcp-gate/internal/dashboard"
 	"mcp-gate/internal/security"
 	"mcp-gate/internal/tools"
 	"mcp-gate/internal/tunnel"
+	"mime"
 	"net/http"
 	"net/url"
 	"sort"
@@ -246,6 +248,23 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		_, _ = io.WriteString(w, dashboard.RemoteAuthMJS)
+	case r.Method == http.MethodGet && (strings.HasPrefix(path, "/dashboard/kit/") || strings.HasPrefix(path, "/dashboard/vendor/")):
+		rel := strings.TrimPrefix(path, "/dashboard/")
+		data, err := fs.ReadFile(dashboard.Assets, rel)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		if strings.HasSuffix(rel, ".mjs") {
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		} else if strings.HasSuffix(rel, ".css") {
+			w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		} else if ct := mime.TypeByExtension(rel); ct != "" {
+			w.Header().Set("Content-Type", ct)
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = w.Write(data)
 	case r.Method == http.MethodGet && path == "/api/dashboard":
 		writeJSON(w, http.StatusOK, s.dashboardData(isRemoteSession))
 	case r.Method == http.MethodGet && path == "/api/status":
