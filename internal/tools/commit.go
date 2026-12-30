@@ -84,7 +84,7 @@ func (r *Registry) commitTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "git_commit_context",
-			Description: "Inspect branch, status, numstat, recent commits, and numbered diff hunks in one call.",
+			Description: "Inspect status, numstat, log, and diff hunks.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -99,7 +99,7 @@ func (r *Registry) commitTools() []ToolDef {
 		},
 		{
 			Name:        "git_commit",
-			Description: "Create one Conventional Commit or a dependency-ordered batch via commits[] (never pushes).",
+			Description: "Create Conventional Commit(s) (never pushes).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

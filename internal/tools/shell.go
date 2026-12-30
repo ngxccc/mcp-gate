@@ -570,7 +570,7 @@ func (r *Registry) shellTools() []ToolDef {
 		},
 		{
 			Name:        "manage_job",
-			Description: "Start, inspect, stop, or list background shell jobs in the workspace.",
+			Description: "Manage background shell jobs.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -649,7 +649,7 @@ func (r *Registry) shellTools() []ToolDef {
 		},
 		{
 			Name:        "probe_tools",
-			Description: "Inspect OS/arch, shell policy, and dev tool versions on PATH.",
+			Description: "OS/arch, shell policy, tool versions.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

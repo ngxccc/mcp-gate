@@ -181,7 +181,7 @@ func (r *Registry) astTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "ast_edit",
-			Description: "AST structural search/rewrite via ast-grep. Omit rewrite to search; dryRun:true previews diffs.",
+			Description: "AST search/rewrite via ast-grep.",
 			Write:       true,
 			Destructive: true,
 			Available:   isAstGrepAvailable,

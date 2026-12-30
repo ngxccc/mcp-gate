@@ -149,7 +149,7 @@ func (r *Registry) outlineTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "quick_outline",
-			Description: "Extract symbol/section line numbers (full or compact skeleton mode).",
+			Description: "Symbol/section line numbers or skeleton.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

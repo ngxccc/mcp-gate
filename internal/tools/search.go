@@ -127,7 +127,7 @@ func (r *Registry) searchTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "batch_search",
-			Description: "Parallel text/regex/glob/fuzzy/symbol/related/git searches with fileType, mtime sort, and budget.",
+			Description: "Parallel text/regex/glob/fuzzy/sym/git searches.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

@@ -404,7 +404,7 @@ func (r *Registry) skillTools() []ToolDef {
 		},
 		{
 			Name:        "read_skill",
-			Description: "Load matching workflow skill SKILL.md before starting tasks.",
+			Description: "Load a workflow skill SKILL.md.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

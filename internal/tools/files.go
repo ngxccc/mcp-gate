@@ -138,7 +138,7 @@ func (r *Registry) fileTools() []ToolDef {
 	return []ToolDef{
 		{
 			Name:        "read_file",
-			Description: "Read one UTF-8 file with line numbers (prefer read_slices for multi-file or symbol reads).",
+			Description: "Read one UTF-8 file (use read_slices to batch).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -189,7 +189,7 @@ func (r *Registry) fileTools() []ToolDef {
 		},
 		{
 			Name:        "read_slices",
-			Description: "Batch outlines, symbol lookups (path::Sym1,Sym2), and line-range slices across files.",
+			Description: "Batch outlines, symbols (path::Sym), and line slices.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -331,7 +331,7 @@ func (r *Registry) fileTools() []ToolDef {
 		},
 		{
 			Name:        "apply_edits",
-			Description: "Atomic multi-file create, overwrite, and hunk edits with optional dryRun, bestEffort, diff, and verify command.",
+			Description: "Atomic multi-file create, overwrite, and hunk edits.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
