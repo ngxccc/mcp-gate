@@ -172,6 +172,11 @@ func TestDashboardLocalAdminIsolation(t *testing.T) {
 		{"/dashboard/style.css", "text/css"},
 		{"/dashboard/app.mjs", "text/javascript"},
 		{"/dashboard/remote-auth.mjs", "text/javascript"},
+		{"/dashboard/kit/ui.mjs", "text/javascript"},
+		{"/dashboard/kit/tokens.css", "text/css"},
+		{"/dashboard/vendor/preact.mjs", "text/javascript"},
+		{"/dashboard/vendor/hooks.mjs", "text/javascript"},
+		{"/dashboard/vendor/htm.mjs", "text/javascript"},
 	} {
 		// When proxied through tunnel: "/" serves minimal public favicon HTML (no admin secret),
 		// while dashboard assets remain 404.

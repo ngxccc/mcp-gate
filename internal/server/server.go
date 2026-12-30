@@ -173,7 +173,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	isAdminRoute := path == "/" || path == "/dashboard" || path == "/dashboard/style.css" || path == "/dashboard/app.mjs" || path == "/dashboard/remote-auth.mjs" || strings.HasPrefix(path, "/api/")
+	isAdminRoute := path == "/" || path == "/dashboard" || path == "/dashboard/style.css" || path == "/dashboard/app.mjs" || path == "/dashboard/remote-auth.mjs" || strings.HasPrefix(path, "/dashboard/kit/") || strings.HasPrefix(path, "/dashboard/vendor/") || strings.HasPrefix(path, "/api/")
 	if isAdminRoute {
 		if !isLocal {
 			if path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
