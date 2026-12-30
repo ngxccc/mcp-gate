@@ -85,3 +85,26 @@ func TestBuildRespectsMaxBytes(t *testing.T) {
 		t.Fatalf("snapshot length %d exceeds MaxBytes 256:\n%s", len(text), text)
 	}
 }
+
+func TestBuildDetectsGateBoard(t *testing.T) {
+	dir := t.TempDir()
+	dbDir := filepath.Join(dir, ".gate-board")
+	if err := os.MkdirAll(dbDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dbDir, "board.db"), []byte{}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	text, err := Build(context.Background(), Options{
+		ProjectDir: dir,
+		MaxBytes:   1800,
+		Timeout:    250 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if !strings.Contains(text, "- GateBoard: active (.gate-board/board.db") || !strings.Contains(text, "use gate_board tool") {
+		t.Fatalf("expected GateBoard directive in snapshot:\n%s", text)
+	}
+}

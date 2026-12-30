@@ -102,6 +102,7 @@ func Build(ctx context.Context, opts Options) (string, error) {
 	topDirs := listTopDirs(absDir, 12)
 	scripts := detectScripts(absDir, 8)
 	gitLine := detectGitSummary(tctx, absDir)
+	boardLine := detectGateBoard(tctx, absDir)
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Project Snapshot: %s\n", name)
@@ -110,6 +111,9 @@ func Build(ctx context.Context, opts Options) (string, error) {
 	}
 	if gitLine != "" {
 		fmt.Fprintf(&b, "- Git: %s\n", gitLine)
+	}
+	if boardLine != "" {
+		fmt.Fprintf(&b, "- GateBoard: %s\n", boardLine)
 	}
 	if len(topDirs) > 0 {
 		fmt.Fprintf(&b, "- Dirs: %s\n", strings.Join(topDirs, ", "))
@@ -154,6 +158,43 @@ func Format(format, text string) (string, error) {
 	default:
 		return "", fmt.Errorf("unknown snapshot format %q (expected text or agy-hook)", format)
 	}
+}
+
+func detectGateBoard(ctx context.Context, root string) string {
+	dbPath := filepath.Join(root, ".gate-board", "board.db")
+	if _, err := os.Stat(dbPath); err != nil {
+		return ""
+	}
+	const fallback = "active (.gate-board/board.db) — use gate_board tool for tasks, audits, and findings"
+	bin, err := exec.LookPath("gate-board")
+	if err != nil {
+		return fallback
+	}
+	cmd := exec.CommandContext(ctx, bin, "--repo", root, "--json", "status")
+	out, err := cmd.Output()
+	if err != nil {
+		return fallback
+	}
+	var st struct {
+		Findings      map[string]int `json:"findings"`
+		StaleFindings int            `json:"stale_findings"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(out), &st); err != nil {
+		return fallback
+	}
+	var parts []string
+	for _, k := range []string{"needs_human", "rebuttal", "in_review", "open", "draft"} {
+		if n := st.Findings[k]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%s=%d", k, n))
+		}
+	}
+	if st.StaleFindings > 0 {
+		parts = append(parts, fmt.Sprintf("stale=%d", st.StaleFindings))
+	}
+	if len(parts) == 0 {
+		return fallback
+	}
+	return fmt.Sprintf("active (.gate-board/board.db: %s) — use gate_board tool for tasks, audits, and findings", strings.Join(parts, " "))
 }
 
 func detectStacks(root string) []string {
