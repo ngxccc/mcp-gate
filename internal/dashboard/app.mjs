@@ -1,3 +1,4 @@
+import { html, render, EmptyState } from './kit/ui.mjs';
 import { bindRemoteAuth, renderRemoteAuth } from './remote-auth.mjs';
 
   const meta = document.querySelector('meta[name="mcp-gate-admin"]');
@@ -322,23 +323,55 @@ import { bindRemoteAuth, renderRemoteAuth } from './remote-auth.mjs';
     }
 
     if (!visible.length) {
-      box.innerHTML = '<div class="muted cmd-empty">' +
-        (allowedCmds.length ? 'No commands match "' + esc(allowlistFilter.trim()) + '".' : 'No commands in allowlist.') +
-        '</div>';
+      render(
+        html`<div class="muted cmd-empty">
+          ${allowedCmds.length
+            ? `No commands match "${allowlistFilter.trim()}".`
+            : 'No commands in allowlist.'}
+        </div>`,
+        box,
+      );
       return;
     }
 
-    box.innerHTML = visible.map(({ cmd, idx }) => {
-      if (editingCmdIdx === idx) {
-        return '<span class="cmd-chip editing" data-cmd-idx="' + idx + '">' +
-          '<input type="text" class="cmd-chip-edit mono" data-cmd-edit="' + idx + '" value="' + esc(cmd) + '" aria-label="Rename command ' + esc(cmd) + '">' +
-          '</span>';
-      }
-      return '<span class="cmd-chip" data-cmd-idx="' + idx + '">' +
-        '<button type="button" class="cmd-chip-name mono" data-cmd-start-edit="' + idx + '" title="Click to rename">' + esc(cmd) + '</button>' +
-        '<button type="button" class="cmd-chip-rm" data-cmd-remove="' + idx + '" aria-label="Remove ' + esc(cmd) + '" title="Remove">×</button>' +
-        '</span>';
-    }).join('');
+    render(
+      html`${visible.map(({ cmd, idx }) =>
+        editingCmdIdx === idx
+          ? html`
+              <span class="cmd-chip editing" key=${`edit-${idx}`} data-cmd-idx=${idx}>
+                <input
+                  type="text"
+                  class="cmd-chip-edit mono"
+                  data-cmd-edit=${idx}
+                  value=${cmd}
+                  aria-label=${`Rename command ${cmd}`}
+                />
+              </span>
+            `
+          : html`
+              <span class="cmd-chip" key=${`${idx}-${cmd}`} data-cmd-idx=${idx}>
+                <button
+                  type="button"
+                  class="cmd-chip-name mono"
+                  data-cmd-start-edit=${idx}
+                  title="Click to rename"
+                >
+                  ${cmd}
+                </button>
+                <button
+                  type="button"
+                  class="cmd-chip-rm"
+                  data-cmd-remove=${idx}
+                  aria-label=${`Remove ${cmd}`}
+                  title="Remove"
+                >
+                  ×
+                </button>
+              </span>
+            `,
+      )}`,
+      box,
+    );
 
     if (editingCmdIdx !== null) {
       const inp = box.querySelector('input[data-cmd-edit]');
@@ -563,15 +596,27 @@ import { bindRemoteAuth, renderRemoteAuth } from './remote-auth.mjs';
       if ($('toolStatsBody')) {
         const entries = Object.entries(d.byTool || {}).sort((a, b) => (b[1].calls - a[1].calls) || a[0].localeCompare(b[0]));
         if ($('toolStatsPill')) $('toolStatsPill').textContent = entries.length + ' active tool(s)';
-        $('toolStatsBody').innerHTML = entries.length ? entries.map(([name, st]) =>
-          '<tr><td class="mono">' + esc(name) +
-          '</td><td>' + st.calls +
-          '</td><td class="' + (st.errors > 0 ? 'fail' : 'muted') + '">' + st.errors +
-          '</td><td class="mono muted">' + esc(fmtBytes(st.totalRespBytes)) +
-          '</td><td class="mono muted">' + esc(fmtBytes(st.maxRespBytes)) +
-          '</td><td>' + (st.truncated > 0 ? '<span class="trunc-badge">' + st.truncated + '</span>' : '<span class="muted">0</span>') +
-          '</td></tr>'
-        ).join('') : '<tr><td colspan="6" class="muted">No tool calls recorded yet.</td></tr>';
+        render(
+          entries.length
+            ? html`${entries.map(
+                ([name, st]) => html`
+                  <tr key=${name}>
+                    <td class="mono">${name}</td>
+                    <td>${st.calls}</td>
+                    <td class=${st.errors > 0 ? 'fail' : 'muted'}>${st.errors}</td>
+                    <td class="mono muted">${fmtBytes(st.totalRespBytes)}</td>
+                    <td class="mono muted">${fmtBytes(st.maxRespBytes)}</td>
+                    <td>
+                      ${st.truncated > 0
+                        ? html`<span class="trunc-badge">${st.truncated}</span>`
+                        : html`<span class="muted">0</span>`}
+                    </td>
+                  </tr>
+                `,
+              )}`
+            : html`<tr><td colSpan=${6} class="muted">No tool calls recorded yet.</td></tr>`,
+          $('toolStatsBody'),
+        );
       }
 
       $('togRO').checked = d.readOnly;
@@ -620,47 +665,105 @@ import { bindRemoteAuth, renderRemoteAuth } from './remote-auth.mjs';
         ? workspaces.length + ' · param required'
         : (workspaces.length === 1 ? '1 · optional' : '0 registered');
 
-      $('wsList').innerHTML = workspaces.length ? workspaces.map((w) =>
-        '<div class="ws-item">' +
-          '<div class="ws-meta">' +
-            '<span class="ws-badge mono">' + esc(w.name) + '</span>' +
-            '<span class="ws-path mono" title="' + esc(w.path) + '">' + esc(w.path) + '</span>' +
-          '</div>' +
-          '<button class="danger ws-rm-btn" data-ws-remove="' + esc(w.name) + '"' +
-          (workspaces.length <= 1 ? ' disabled title="Cannot remove the only workspace"' : '') +
-          '>Remove</button>' +
-        '</div>'
-      ).join('') : '<div class="muted">No workspaces registered.</div>';
+      render(
+        workspaces.length
+          ? html`${workspaces.map(
+              (w) => html`
+                <div class="ws-item" key=${w.name}>
+                  <div class="ws-meta">
+                    <span class="ws-badge mono">${w.name}</span>
+                    <span class="ws-path mono" title=${w.path}>${w.path}</span>
+                  </div>
+                  <button
+                    class="danger ws-rm-btn"
+                    data-ws-remove=${w.name}
+                    disabled=${workspaces.length <= 1}
+                    title=${workspaces.length <= 1 ? 'Cannot remove the only workspace' : undefined}
+                  >
+                    Remove
+                  </button>
+                </div>
+              `,
+            )}`
+          : html`<${EmptyState} text="No workspaces registered." />`,
+        $('wsList'),
+      );
 
       const extraRecents = (d.recentProjects || []).filter((p) => !wsPaths.has(p)).slice(0, 4);
-      $('recents').innerHTML = extraRecents.length ? extraRecents.map((p) =>
-        '<div class="recent-row">' +
-          '<button class="recent-btn" data-project="' + esc(p) + '"><span>' + esc(p) + '</span><span>+ ADD</span></button>' +
-          '<button class="danger recent-rm-btn" data-recent-remove="' + esc(p) + '" title="Remove from recent projects">×</button>' +
-        '</div>'
-      ).join('') : '';
+      render(
+        extraRecents.length
+          ? html`${extraRecents.map(
+              (p) => html`
+                <div class="recent-row" key=${p}>
+                  <button class="recent-btn" data-project=${p}>
+                    <span>${p}</span>
+                    <span>+ ADD</span>
+                  </button>
+                  <button
+                    class="danger recent-rm-btn"
+                    data-recent-remove=${p}
+                    title="Remove from recent projects"
+                  >
+                    ×
+                  </button>
+                </div>
+              `,
+            )}`
+          : null,
+        $('recents'),
+      );
 
       const skillsDirs = d.skillsDirs || [];
       $('skillsCountPill').textContent = (d.skillsCount || 0) + ' skill(s)';
-      $('skillsDirsList').innerHTML = skillsDirs.length ? skillsDirs.map((p) =>
-        '<div class="ws-item">' +
-          '<div class="ws-meta"><span class="ws-path mono" title="' + esc(p) + '">' + esc(p) + '</span></div>' +
-          '<button class="danger ws-rm-btn" data-skills-remove="' + esc(p) + '">Remove</button>' +
-        '</div>'
-      ).join('') : '<div class="muted">No skills directories configured.</div>';
+      render(
+        skillsDirs.length
+          ? html`${skillsDirs.map(
+              (p) => html`
+                <div class="ws-item" key=${p}>
+                  <div class="ws-meta">
+                    <span class="ws-path mono" title=${p}>${p}</span>
+                  </div>
+                  <button class="danger ws-rm-btn" data-skills-remove=${p}>Remove</button>
+                </div>
+              `,
+            )}`
+          : html`<${EmptyState} text="No skills directories configured." />`,
+        $('skillsDirsList'),
+      );
 
       const pend = d.oauthPending || [];
-      $('oauthPending').innerHTML = pend.length ? pend.map((p) =>
-        '<div class="row pending-item"><span class="mono">' +
-        esc(p.ClientName || p.ClientID) + ' → ' + esc(p.RedirectURI) + '</span></div>'
-      ).join('') : '';
+      render(
+        pend.length
+          ? html`${pend.map(
+              (p, idx) => html`
+                <div class="row pending-item" key=${`${p.ClientID}-${idx}`}>
+                  <span class="mono">${`${p.ClientName || p.ClientID} → ${p.RedirectURI}`}</span>
+                </div>
+              `,
+            )}`
+          : null,
+        $('oauthPending'),
+      );
 
       const clients = d.oauthClients || [];
-      $('oauthBody').innerHTML = clients.length ? clients.map((c) =>
-        '<tr><td class="mono">' + esc(c.clientId) + '</td><td>' + esc(c.clientName || '-') +
-        '</td><td>' + esc(c.authMethod) + '</td><td>' + esc(fmtTokens(c)) +
-        '</td><td><button class="danger" data-revoke="' + esc(c.clientId) + '">Revoke</button></td></tr>'
-      ).join('') : '<tr><td colspan="5" class="muted">No registered OAuth clients.</td></tr>';
+      render(
+        clients.length
+          ? html`${clients.map(
+              (c) => html`
+                <tr key=${c.clientId}>
+                  <td class="mono">${c.clientId}</td>
+                  <td>${c.clientName || '-'}</td>
+                  <td>${c.authMethod}</td>
+                  <td>${fmtTokens(c)}</td>
+                  <td>
+                    <button class="danger" data-revoke=${c.clientId}>Revoke</button>
+                  </td>
+                </tr>
+              `,
+            )}`
+          : html`<tr><td colSpan=${5} class="muted">No registered OAuth clients.</td></tr>`,
+        $('oauthBody'),
+      );
 
       const jobs = d.jobs || [];
       const runningJobs = jobs.filter((j) => j.status === 'running').length;
@@ -671,26 +774,45 @@ import { bindRemoteAuth, renderRemoteAuth } from './remote-auth.mjs';
         jobsBadge.style.display = badgeCount > 0 ? '' : 'none';
       }
       if ($('jobsCountPill')) $('jobsCountPill').textContent = runningJobs ? runningJobs + ' running' : jobs.length + ' job(s)';
-      $('jobsBody').innerHTML = jobs.length ? jobs.map((j) =>
-        '<tr><td class="mono">' + esc(j.id) + '</td><td class="mono muted">' + esc(j.workspace || '-') +
-        '</td><td class="mono">' + esc(j.command) +
-        '</td><td>' + esc(j.status) + '</td><td>' +
-        (j.status === 'running'
-          ? '<button class="danger" data-stop-job="' + esc(j.id) + '">Stop</button>'
-          : '') +
-        '</td></tr>'
-      ).join('') : '<tr><td colspan="5" class="muted">No background jobs.</td></tr>';
+      render(
+        jobs.length
+          ? html`${jobs.map(
+              (j) => html`
+                <tr key=${j.id}>
+                  <td class="mono">${j.id}</td>
+                  <td class="mono muted">${j.workspace || '-'}</td>
+                  <td class="mono">${j.command}</td>
+                  <td>${j.status}</td>
+                  <td>
+                    ${j.status === 'running'
+                      ? html`<button class="danger" data-stop-job=${j.id}>Stop</button>`
+                      : null}
+                  </td>
+                </tr>
+              `,
+            )}`
+          : html`<tr><td colSpan=${5} class="muted">No background jobs.</td></tr>`,
+        $('jobsBody'),
+      );
 
       const lspActive = d.lspActive || [];
       if ($('lspCountPill')) $('lspCountPill').textContent = lspActive.length + ' active';
       if ($('lspBody')) {
-        $('lspBody').innerHTML = lspActive.length ? lspActive.map((s) =>
-          '<tr><td class="mono">' + esc(s.workspace) +
-          '</td><td>' + esc(s.language) +
-          '</td><td class="mono muted">' + esc(s.binary) +
-          '</td><td class="muted">' + esc(fmtUptime(s.idleSec || 0)) +
-          '</td></tr>'
-        ).join('') : '<tr><td colspan="4" class="muted">No active LSP servers (enable LSP Diagnostics in Workspaces &amp; Security).</td></tr>';
+        render(
+          lspActive.length
+            ? html`${lspActive.map(
+                (s) => html`
+                  <tr key=${`${s.workspace}:${s.language}`}>
+                    <td class="mono">${s.workspace}</td>
+                    <td>${s.language}</td>
+                    <td class="mono muted">${s.binary}</td>
+                    <td class="muted">${fmtUptime(s.idleSec || 0)}</td>
+                  </tr>
+                `,
+              )}`
+            : html`<tr><td colSpan=${4} class="muted">No active LSP servers (enable LSP Diagnostics in Workspaces & Security).</td></tr>`,
+          $('lspBody'),
+        );
       }
 
       function fmtBytes(n) {
@@ -701,17 +823,27 @@ import { bindRemoteAuth, renderRemoteAuth } from './remote-auth.mjs';
       }
 
       const calls = d.recentCalls || [];
-      $('callsBody').innerHTML = calls.length ? calls.slice(0, 30).map((c) =>
-        '<tr><td class="muted mono">' + esc(fmtTime(c.ts)) +
-        '</td><td class="mono muted">' + esc(c.workspace || '-') +
-        '</td><td class="mono">' + esc(c.tool) + '</td><td class="' +
-        (c.ok ? 'ok' : 'fail') + '">' + (c.ok ? 'OK' : 'ERR') +
-        '</td><td class="muted">' + esc(fmtDuration(c)) +
-        '</td><td class="muted mono">' + esc(fmtBytes(c.respBytes)) +
-        (c.truncated ? ' <span class="trunc-badge">TRUNC</span>' : '') +
-        '</td><td class="muted mono">' +
-        esc(c.detail || '') + '</td></tr>'
-      ).join('') : '<tr><td colspan="7" class="muted">No tool calls yet.</td></tr>';
+      render(
+        calls.length
+          ? html`${calls.slice(0, 30).map(
+              (c, idx) => html`
+                <tr key=${`${c.ts}-${c.tool}-${idx}`}>
+                  <td class="muted mono">${fmtTime(c.ts)}</td>
+                  <td class="mono muted">${c.workspace || '-'}</td>
+                  <td class="mono">${c.tool}</td>
+                  <td class=${c.ok ? 'ok' : 'fail'}>${c.ok ? 'OK' : 'ERR'}</td>
+                  <td class="muted">${fmtDuration(c)}</td>
+                  <td class="muted mono">
+                    ${fmtBytes(c.respBytes)}
+                    ${c.truncated ? html` <span class="trunc-badge">TRUNC</span>` : null}
+                  </td>
+                  <td class="muted mono">${c.detail || ''}</td>
+                </tr>
+              `,
+            )}`
+          : html`<tr><td colSpan=${7} class="muted">No tool calls yet.</td></tr>`,
+        $('callsBody'),
+      );
     } catch (_) {
       $('statusDot').className = 'dot err';
       $('statusText').textContent = 'DISCONNECTED';
