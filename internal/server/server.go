@@ -49,6 +49,8 @@ type Server struct {
 	mu             sync.Mutex
 	sseSessions    map[string]*sseSession
 	mcpSessions    map[string]time.Time
+	sessionClients map[string]string
+	lastClientName string
 	mcpClients     map[string]mcpClientInfo
 	inFlight       map[string]context.CancelFunc
 	remoteSessions map[string]time.Time
@@ -66,6 +68,7 @@ func New(cfg *config.State, reg *tools.Registry, oauth *security.OAuthStore, tun
 		startedAt:      time.Now(),
 		sseSessions:    make(map[string]*sseSession),
 		mcpSessions:    make(map[string]time.Time),
+		sessionClients: make(map[string]string),
 		mcpClients:     make(map[string]mcpClientInfo),
 		inFlight:       make(map[string]context.CancelFunc),
 		remoteSessions: make(map[string]time.Time),
@@ -1149,6 +1152,14 @@ func (s *Server) handleRPC(ctx context.Context, baseURL string, msg rpcMsg) map[
 		clientName := strings.TrimSpace(p.ClientInfo.Name)
 		clientVer := strings.TrimSpace(p.ClientInfo.Version)
 		s.recordMCPClient(clientName, clientVer, pv, "initialize")
+		if clientName != "" {
+			s.mu.Lock()
+			s.lastClientName = clientName
+			if sid := rpcSessionID(ctx); sid != "" {
+				s.sessionClients[sid] = clientName
+			}
+			s.mu.Unlock()
+		}
 		log.Printf("[mcp] initialize client=%s version=%s protocolVersion=%s", clientName, clientVer, pv)
 		res := map[string]any{
 			"protocolVersion": pv,
@@ -1287,6 +1298,9 @@ func (s *Server) handleRPC(ctx context.Context, baseURL string, msg rpcMsg) map[
 		}
 		callCtx, cleanup := s.trackInFlight(ctx, msg.ID)
 		defer cleanup()
+		if cname := s.resolveClientName(rpcSessionID(ctx), rpcUserAgent(ctx)); cname != "" {
+			callCtx = tools.WithClientName(callCtx, cname)
+		}
 		text, err := s.tools.Call(callCtx, p.Name, p.Arguments)
 		if err != nil {
 			return reply(map[string]any{
@@ -1360,7 +1374,11 @@ func (s *Server) handleConvenienceCall(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON"})
 		return
 	}
-	res, err := s.tools.Call(r.Context(), body.Name, body.Arguments)
+	callCtx := r.Context()
+	if cname := s.resolveClientName("", sanitizeLogVal(r.UserAgent())); cname != "" {
+		callCtx = tools.WithClientName(callCtx, cname)
+	}
+	res, err := s.tools.Call(callCtx, body.Name, body.Arguments)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": err.Error()})
 		return
@@ -1424,9 +1442,14 @@ func (s *Server) handleMCPPost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	base := s.baseURL(r, s.cfg.Snapshot().PublicURL)
+	clientSessionKey := sessionID
+	if clientSessionKey == "" {
+		clientSessionKey = r.URL.Query().Get("sessionId")
+	}
+	reqCtx := withRPCClientMeta(r.Context(), clientSessionKey, ua)
 	var outs []map[string]any
 	for _, m := range msgs {
-		if out := s.handleRPC(r.Context(), base, m); out != nil {
+		if out := s.handleRPC(reqCtx, base, m); out != nil {
 			outs = append(outs, out)
 		}
 	}
@@ -1482,9 +1505,52 @@ func (s *Server) handleMCPDelete(w http.ResponseWriter, r *http.Request) {
 	if sid := r.Header.Get("Mcp-Session-Id"); sid != "" {
 		s.mu.Lock()
 		delete(s.mcpSessions, sid)
+		delete(s.sessionClients, sid)
 		s.mu.Unlock()
 	}
 	w.WriteHeader(http.StatusOK)
+}
+
+type rpcClientMetaKey struct{}
+
+type rpcClientMeta struct {
+	sessionID string
+	userAgent string
+}
+
+func withRPCClientMeta(ctx context.Context, sessionID, userAgent string) context.Context {
+	return context.WithValue(ctx, rpcClientMetaKey{}, rpcClientMeta{
+		sessionID: strings.TrimSpace(sessionID),
+		userAgent: strings.TrimSpace(userAgent),
+	})
+}
+
+func rpcSessionID(ctx context.Context) string {
+	if m, ok := ctx.Value(rpcClientMetaKey{}).(rpcClientMeta); ok {
+		return m.sessionID
+	}
+	return ""
+}
+
+func rpcUserAgent(ctx context.Context) string {
+	if m, ok := ctx.Value(rpcClientMetaKey{}).(rpcClientMeta); ok {
+		return m.userAgent
+	}
+	return ""
+}
+
+func (s *Server) resolveClientName(sid, ua string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sid != "" {
+		if name := strings.TrimSpace(s.sessionClients[sid]); name != "" {
+			return name
+		}
+	}
+	if name := strings.TrimSpace(s.lastClientName); name != "" {
+		return name
+	}
+	return strings.TrimSpace(ua)
 }
 
 func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {

@@ -323,6 +323,127 @@ func (r *Registry) execGateBoardCLI(ctx context.Context, repoPath, agent string,
 	return out, nil
 }
 
+type clientNameCtxKey struct{}
+
+// WithClientName attaches the connected MCP client name to ctx for downstream
+// tools (such as gate-board agent identity normalization).
+func WithClientName(ctx context.Context, name string) context.Context {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, clientNameCtxKey{}, name)
+}
+
+func clientNameFromCtx(ctx context.Context) string {
+	if v, ok := ctx.Value(clientNameCtxKey{}).(string); ok {
+		return strings.TrimSpace(v)
+	}
+	return ""
+}
+
+func isCanonicalRole(role string) bool {
+	switch role {
+	case "planner", "coder", "reviewer", "researcher":
+		return true
+	default:
+		return false
+	}
+}
+
+func slugifyClientName(raw string) string {
+	s := strings.TrimSpace(raw)
+	if idx := strings.IndexAny(s, "/("); idx > 0 {
+		s = strings.TrimSpace(s[:idx])
+	}
+	s = strings.ToLower(s)
+	var b strings.Builder
+	prevDash := false
+	for _, r := range s {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'):
+			b.WriteRune(r)
+			prevDash = false
+		case !prevDash && b.Len() > 0:
+			b.WriteByte('-')
+			prevDash = true
+		}
+		if b.Len() >= 24 {
+			break
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		return "mcp"
+	}
+	return out
+}
+
+func resolveGateBoardAgent(ctx context.Context, rawAgent, defaultRole string) string {
+	ag := strings.TrimSpace(rawAgent)
+	if strings.Contains(ag, ":") {
+		return ag
+	}
+	client := slugifyClientName(clientNameFromCtx(ctx))
+	if ag == "" {
+		if defaultRole == "" {
+			return ""
+		}
+		return defaultRole + ":" + client
+	}
+	lower := strings.ToLower(ag)
+	if isCanonicalRole(lower) {
+		return lower + ":" + client
+	}
+	return ag
+}
+
+func defaultGbTaskRole(action string, autoClaim bool) string {
+	switch strings.TrimSpace(action) {
+	case "create":
+		if autoClaim {
+			return "coder"
+		}
+		return "planner"
+	case "claim", "proof", "finish", "submit", "close", "release", "block":
+		return "coder"
+	default:
+		return ""
+	}
+}
+
+func defaultGateBoardCLIRole(normArgs []string) string {
+	if len(normArgs) == 0 {
+		return ""
+	}
+	switch normArgs[0] {
+	case "task":
+		if len(normArgs) < 2 {
+			return ""
+		}
+		switch normArgs[1] {
+		case "create", "split", "plan":
+			return "planner"
+		case "claim", "proof", "finish", "submit", "close", "release", "block", "reopen", "archive":
+			return "coder"
+		default:
+			return ""
+		}
+	case "review", "finding", "rebuttal":
+		if len(normArgs) >= 2 && (normArgs[1] == "list" || normArgs[1] == "show") {
+			return ""
+		}
+		return "reviewer"
+	case "lease":
+		if len(normArgs) >= 2 && normArgs[1] == "list" {
+			return ""
+		}
+		return "coder"
+	default:
+		return ""
+	}
+}
+
 func (r *Registry) runGbTask(ctx context.Context, raw json.RawMessage) (string, error) {
 	ws, err := r.workspaceOf(ctx)
 	if err != nil {
@@ -332,6 +453,7 @@ func (r *Registry) runGbTask(ctx context.Context, raw json.RawMessage) (string, 
 	if err != nil {
 		return "", err
 	}
+	a.Agent = resolveGateBoardAgent(ctx, a.Agent, defaultGbTaskRole(a.Action, a.Claim))
 	subArgs, err := buildGbTaskSubArgs(a)
 	if err != nil {
 		return "", err
@@ -368,7 +490,8 @@ func (r *Registry) runGateBoard(ctx context.Context, raw json.RawMessage) (strin
 		return "", err
 	}
 	normArgs := normalizeGateBoardSubArgs(a.Args)
-	return r.execGateBoardCLI(ctx, ws.Path, a.Agent, a.Raw, normArgs)
+	agent := resolveGateBoardAgent(ctx, a.Agent, defaultGateBoardCLIRole(normArgs))
+	return r.execGateBoardCLI(ctx, ws.Path, agent, a.Raw, normArgs)
 }
 
 func gbTaskNextStep(action, taskID, agent string) string {

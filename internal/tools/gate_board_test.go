@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"strings"
@@ -193,5 +194,80 @@ func TestFormatGateBoardErrorIncludesStdoutDetails(t *testing.T) {
 	msg := err.Error()
 	if !strings.Contains(msg, "error: task lint failed") || !strings.Contains(msg, "SCOPE_OVERLAP") {
 		t.Fatalf("expected both stderr and stdout lint report in error, got:\n%s", msg)
+	}
+}
+
+func TestResolveGateBoardAgent(t *testing.T) {
+	ctxAgy := WithClientName(context.Background(), "Antigravity")
+	ctxClaude := WithClientName(context.Background(), "Claude Code")
+	ctxUA := WithClientName(context.Background(), "Gemini/2.5 (Web)")
+	ctxEmpty := context.Background()
+
+	cases := []struct {
+		name        string
+		ctx         context.Context
+		rawAgent    string
+		defaultRole string
+		want        string
+	}{
+		{"explicit role:instance kept verbatim", ctxAgy, "coder:deepseek-2", "coder", "coder:deepseek-2"},
+		{"explicit role:instance kept even with empty ctx", ctxEmpty, "reviewer:claude", "coder", "reviewer:claude"},
+		{"short canonical role expanded", ctxAgy, "coder", "planner", "coder:antigravity"},
+		{"short canonical role case-insensitive", ctxClaude, "Reviewer", "coder", "reviewer:claude-code"},
+		{"short canonical role with UA stripped", ctxUA, "researcher", "", "researcher:gemini"},
+		{"short canonical role fallback mcp", ctxEmpty, "planner", "", "planner:mcp"},
+		{"empty agent infers default role", ctxAgy, "", "planner", "planner:antigravity"},
+		{"empty agent infers coder fallback mcp", ctxEmpty, "", "coder", "coder:mcp"},
+		{"empty agent stays empty on read-only", ctxAgy, "", "", ""},
+		{"legacy custom agent preserved", ctxAgy, "coder-1", "coder", "coder-1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := resolveGateBoardAgent(tc.ctx, tc.rawAgent, tc.defaultRole); got != tc.want {
+				t.Errorf("resolveGateBoardAgent(%q, %q) = %q, want %q", tc.rawAgent, tc.defaultRole, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDefaultGateBoardRoles(t *testing.T) {
+	if got := defaultGbTaskRole("create", false); got != "planner" {
+		t.Errorf("defaultGbTaskRole(create, false) = %q, want planner", got)
+	}
+	if got := defaultGbTaskRole("create", true); got != "coder" {
+		t.Errorf("defaultGbTaskRole(create, true) = %q, want coder", got)
+	}
+	for _, act := range []string{"claim", "proof", "finish", "submit", "close", "release", "block"} {
+		if got := defaultGbTaskRole(act, false); got != "coder" {
+			t.Errorf("defaultGbTaskRole(%q) = %q, want coder", act, got)
+		}
+	}
+	for _, act := range []string{"list", "show"} {
+		if got := defaultGbTaskRole(act, false); got != "" {
+			t.Errorf("defaultGbTaskRole(%q) = %q, want empty", act, got)
+		}
+	}
+
+	cliCases := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"status"}, ""},
+		{[]string{"task", "list"}, ""},
+		{[]string{"task", "create"}, "planner"},
+		{[]string{"task", "split"}, "planner"},
+		{[]string{"task", "claim", "T-1"}, "coder"},
+		{[]string{"review", "submit", "T-1"}, "reviewer"},
+		{[]string{"review", "list"}, ""},
+		{[]string{"finding", "create"}, "reviewer"},
+		{[]string{"finding", "list"}, ""},
+		{[]string{"rebuttal", "create"}, "reviewer"},
+		{[]string{"lease", "renew"}, "coder"},
+		{[]string{"lease", "list"}, ""},
+	}
+	for _, tc := range cliCases {
+		if got := defaultGateBoardCLIRole(tc.args); got != tc.want {
+			t.Errorf("defaultGateBoardCLIRole(%v) = %q, want %q", tc.args, got, tc.want)
+		}
 	}
 }
