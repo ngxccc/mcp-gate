@@ -1283,6 +1283,9 @@ func (s *Server) handleRPC(ctx context.Context, baseURL string, msg rpcMsg) map[
 				},
 			}},
 		})
+	case "server/discover":
+		cname := extractMetaClientName(msg.Params)
+		return reply(s.buildServerDiscoverResult(cname))
 	case "tools/list":
 		return reply(map[string]any{"tools": s.tools.List()})
 	case "tools/call":
@@ -1298,7 +1301,11 @@ func (s *Server) handleRPC(ctx context.Context, baseURL string, msg rpcMsg) map[
 		}
 		callCtx, cleanup := s.trackInFlight(ctx, msg.ID)
 		defer cleanup()
-		if cname := s.resolveClientName(rpcSessionID(ctx), rpcUserAgent(ctx)); cname != "" {
+		cname := extractMetaClientName(msg.Params)
+		if cname == "" {
+			cname = s.resolveClientName(rpcSessionID(ctx), rpcUserAgent(ctx))
+		}
+		if cname != "" {
 			callCtx = tools.WithClientName(callCtx, cname)
 		}
 		text, err := s.tools.Call(callCtx, p.Name, p.Arguments)
