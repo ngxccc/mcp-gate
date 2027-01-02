@@ -17,7 +17,7 @@ func DualChannelResult(text string, isError bool) map[string]any {
 		return res
 	}
 	trimmed := strings.TrimSpace(text)
-	if len(trimmed) > 0 && (trimmed[0] == '{' || trimmed[0] == '[') {
+	if trimmed != "" && (trimmed[0] == '{' || trimmed[0] == '[') {
 		var parsed any
 		if err := json.Unmarshal([]byte(trimmed), &parsed); err == nil && parsed != nil {
 			res["structuredContent"] = parsed
