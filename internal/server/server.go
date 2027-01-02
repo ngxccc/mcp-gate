@@ -1301,6 +1301,9 @@ func (s *Server) handleRPC(ctx context.Context, baseURL string, msg rpcMsg) map[
 		}
 		callCtx, cleanup := s.trackInFlight(ctx, msg.ID)
 		defer cleanup()
+		if tc := ExtractTraceContext(msg.Params); tc.Traceparent != "" || tc.Tracestate != "" || tc.Baggage != "" {
+			callCtx = WithTraceContext(callCtx, tc)
+		}
 		cname := extractMetaClientName(msg.Params)
 		if cname == "" {
 			cname = s.resolveClientName(rpcSessionID(ctx), rpcUserAgent(ctx))
@@ -1310,15 +1313,9 @@ func (s *Server) handleRPC(ctx context.Context, baseURL string, msg rpcMsg) map[
 		}
 		text, err := s.tools.Call(callCtx, p.Name, p.Arguments)
 		if err != nil {
-			return reply(map[string]any{
-				"content": []map[string]any{{"type": "text", "text": "Error: " + err.Error()}},
-				"isError": true,
-			})
+			return reply(tools.DualChannelResult("Error: "+err.Error(), true))
 		}
-		return reply(map[string]any{
-			"content": []map[string]any{{"type": "text", "text": text}},
-			"isError": false,
-		})
+		return reply(tools.DualChannelResult(text, false))
 	default:
 		if strings.HasPrefix(msg.Method, "server/") || msg.Method == "subscriptions/listen" {
 			s.recordMCPClient("probe", "", "2026-07-28?", msg.Method)
